@@ -5,8 +5,9 @@
 //! Why: On unpackaged Win32 executables, `UserNotificationListener` rejects event
 //! subscriptions (`0x80070490`) and `GetNotificationsAsync(Toast)` enumerates the
 //! whole Action Center store across broker IPC (~5.5-7.7 s per poll on active systems).
-//! Querying `Notification WHERE Type='toast' AND "Order" > ?` directly takes < 1 ms
-//! while freeing read transactions immediately after each scan so WPN checkpoints aren't held.
+//! Scanning lightweight `(Order, Id, ArrivalTime)` keys directly takes < 1 ms and
+//! only loads `Payload` blobs for newly-arrived `(Id, ArrivalTime)` keys, so it stays
+//! immune to SQLite `Order` regression when Action Center is cleared or toasts expire.
 
 use std::collections::{HashMap, HashSet};
 use std::ffi::{c_char, c_int, c_void, CStr, CString};
@@ -235,7 +236,6 @@ impl Drop for ChangeWatchGuard {
 }
 
 struct RawToastRow {
-    order: i64,
     id: u32,
     arrival_filetime: i64,
     handler_id: i64,
@@ -503,6 +503,7 @@ fn resolve_app_name(
     resolved
 }
 
+#[cfg(test)]
 fn query_max_order(db: &DbConn<'_>) -> Result<i64, c_int> {
     let stmt = db.prepare("SELECT COALESCE(MAX(\"Order\"), 0) FROM Notification WHERE Type = 'toast'")?;
     let rc = stmt.step();
@@ -515,34 +516,91 @@ fn query_max_order(db: &DbConn<'_>) -> Result<i64, c_int> {
     }
 }
 
-fn query_toasts_after(db: &DbConn<'_>, after_order: i64) -> Result<Vec<RawToastRow>, c_int> {
+fn query_toast_keys(db: &DbConn<'_>) -> Result<Vec<(i64, u32, i64)>, c_int> {
     let stmt = db.prepare(
-        "SELECT n.\"Order\", n.Id, n.ArrivalTime, n.HandlerId, COALESCE(h.PrimaryId, ''), n.Payload \
-         FROM Notification n LEFT JOIN NotificationHandler h ON n.HandlerId = h.RecordId \
-         WHERE n.Type = 'toast' AND n.\"Order\" > ?1 ORDER BY n.\"Order\" ASC",
+        "SELECT n.\"Order\", n.Id, n.ArrivalTime \
+         FROM Notification n \
+         WHERE n.Type = 'toast' \
+         ORDER BY n.ArrivalTime ASC, n.\"Order\" ASC",
     )?;
-    let bind_rc = stmt.bind_i64(1, after_order);
-    if bind_rc != SQLITE_OK {
-        return Err(bind_rc);
-    }
-    let mut rows = Vec::new();
+    let mut keys = Vec::new();
     loop {
         match stmt.step() {
             SQLITE_ROW => {
-                rows.push(RawToastRow {
-                    order: stmt.col_i64(0),
-                    id: stmt.col_i64(1).max(0) as u32,
-                    arrival_filetime: stmt.col_i64(2),
-                    handler_id: stmt.col_i64(3),
-                    primary_id: stmt.col_text_lossy(4),
-                    payload_xml: stmt.col_blob_utf8(5),
-                });
+                keys.push((
+                    stmt.col_i64(0),
+                    stmt.col_i64(1).max(0) as u32,
+                    stmt.col_i64(2),
+                ));
             }
             SQLITE_DONE => break,
             rc => return Err(rc),
         }
     }
-    Ok(rows)
+    Ok(keys)
+}
+
+fn query_toast_by_id(db: &DbConn<'_>, id: u32) -> Result<Option<RawToastRow>, c_int> {
+    let stmt = db.prepare(
+        "SELECT n.Id, n.ArrivalTime, n.HandlerId, COALESCE(h.PrimaryId, ''), n.Payload \
+         FROM Notification n LEFT JOIN NotificationHandler h ON n.HandlerId = h.RecordId \
+         WHERE n.Type = 'toast' AND n.Id = ?1 \
+         LIMIT 1",
+    )?;
+    let bind_rc = stmt.bind_i64(1, id as i64);
+    if bind_rc != SQLITE_OK {
+        return Err(bind_rc);
+    }
+    match stmt.step() {
+        SQLITE_ROW => Ok(Some(RawToastRow {
+            id: stmt.col_i64(0).max(0) as u32,
+            arrival_filetime: stmt.col_i64(1),
+            handler_id: stmt.col_i64(2),
+            primary_id: stmt.col_text_lossy(3),
+            payload_xml: stmt.col_blob_utf8(4),
+        })),
+        SQLITE_DONE => Ok(None),
+        rc => Err(rc),
+    }
+}
+
+/// Diff current `Notification` toast keys against previously seen `(Id, ArrivalTime)` pairs.
+/// Returns `(present_keys, unseen_keys_in_chronological_order)`.
+/// Immune to SQLite `Order` regression when Action Center is cleared or toasts expire.
+fn collect_unseen_toast_keys(
+    rows: &[(i64, u32, i64)],
+    seen: &HashSet<(u32, i64)>,
+) -> (HashSet<(u32, i64)>, Vec<(u32, i64)>) {
+    let mut present = HashSet::with_capacity(rows.len());
+    let mut unseen = Vec::new();
+    for &(_order, id, arrival_filetime) in rows {
+        let key = (id, arrival_filetime);
+        present.insert(key);
+        if !seen.contains(&key) {
+            unseen.push(key);
+        }
+    }
+    (present, unseen)
+}
+
+/// Keep all currently-present keys in `seen`, plus recently-deleted keys for 5 minutes
+/// (avoiding unbounded growth without ever dropping active Action Center toasts).
+fn prune_seen_toast_keys(
+    seen: &mut HashSet<(u32, i64)>,
+    present: &HashSet<(u32, i64)>,
+    now_ms: i64,
+) {
+    const RECENT_DELETED_RETENTION_MS: i64 = 5 * 60 * 1000;
+    if seen.len() <= present.len().saturating_add(64) {
+        return;
+    }
+    seen.retain(|key| {
+        present.contains(key)
+            || now_ms.saturating_sub(filetime_to_unix_ms(key.1)) < RECENT_DELETED_RETENTION_MS
+    });
+    if seen.len() > 4096 {
+        seen.retain(|key| present.contains(key));
+    }
 }
 
 pub(crate) fn try_run_wpn_watcher<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
@@ -557,8 +615,13 @@ pub(crate) fn try_run_wpn_watcher<R: Runtime>(app: &AppHandle<R>) -> Result<(), 
     let mut db = api
         .open_readonly(&uri)
         .map_err(|rc| format!("sqlite3_open_v2 rc={rc}"))?;
-    let mut last_order = query_max_order(&db)
-        .map_err(|rc| format!("initial query_max_order rc={rc}"))?;
+    let initial_keys = query_toast_keys(&db)
+        .map_err(|rc| format!("initial query_toast_keys rc={rc}"))?;
+    let seed_order = initial_keys.iter().map(|&(order, _, _)| order).max().unwrap_or(0);
+    let mut seen: HashSet<(u32, i64)> = initial_keys
+        .iter()
+        .map(|&(_, id, arrival_filetime)| (id, arrival_filetime))
+        .collect();
 
     let dir_wide = HSTRING::from(dir_path.to_string_lossy().as_ref());
     let change_handle = unsafe {
@@ -576,12 +639,12 @@ pub(crate) fn try_run_wpn_watcher<R: Runtime>(app: &AppHandle<R>) -> Result<(), 
     notification_diagnostic(
         app,
         &format!(
-            "listener mode=wpndb change_watch={} poll_ms=150 seed_order={last_order}",
-            has_watch
+            "listener mode=wpndb change_watch={} poll_ms=150 seed_count={} seed_order={seed_order}",
+            has_watch,
+            seen.len()
         ),
     );
 
-    let mut seen: HashSet<(u32, i64)> = HashSet::new();
     let mut app_name_cache: HashMap<String, String> = HashMap::new();
     let mut consecutive_errors = 0usize;
 
@@ -598,24 +661,29 @@ pub(crate) fn try_run_wpn_watcher<R: Runtime>(app: &AppHandle<R>) -> Result<(), 
         }
 
         let scan_started = Instant::now();
-        match query_toasts_after(&db, last_order) {
-            Ok(rows) => {
+        match query_toast_keys(&db) {
+            Ok(keys) => {
                 let query_ms = scan_started.elapsed().as_millis();
                 consecutive_errors = 0;
-                for row in rows {
-                    if row.order > last_order {
-                        last_order = row.order;
-                    }
-                    let created_ms = filetime_to_unix_ms(row.arrival_filetime);
-                    let key = (row.id, created_ms);
-                    if seen.contains(&key) {
-                        continue;
-                    }
-                    if seen.len() > 4096 {
-                        seen.clear();
-                    }
+                let (present, unseen) = collect_unseen_toast_keys(&keys, &seen);
+                for key in unseen {
+                    let row = match query_toast_by_id(&db, key.0) {
+                        Ok(Some(row)) => row,
+                        Ok(None) => {
+                            seen.insert(key);
+                            continue;
+                        }
+                        Err(rc) if rc == SQLITE_BUSY || rc == SQLITE_LOCKED => {
+                            // Leave unseen so the next poll retries this toast.
+                            std::thread::sleep(Duration::from_millis(15));
+                            break;
+                        }
+                        Err(_) => continue,
+                    };
                     seen.insert(key);
+                    seen.insert((row.id, row.arrival_filetime));
 
+                    let created_ms = filetime_to_unix_ms(row.arrival_filetime);
                     let parse_started = Instant::now();
                     let app_name = resolve_app_name(
                         &db,
@@ -653,6 +721,11 @@ pub(crate) fn try_run_wpn_watcher<R: Runtime>(app: &AppHandle<R>) -> Result<(), 
                         let _ = app.emit("system-notification", ev);
                     }
                 }
+                let now_ms = SystemTime::now()
+                    .duration_since(UNIX_EPOCH)
+                    .unwrap_or_default()
+                    .as_millis() as i64;
+                prune_seen_toast_keys(&mut seen, &present, now_ms);
             }
             Err(rc) if rc == SQLITE_BUSY || rc == SQLITE_LOCKED => {
                 std::thread::sleep(Duration::from_millis(15));
@@ -703,6 +776,30 @@ mod tests {
             "ScreenSketch"
         );
         assert_eq!(fallback_app_name("WorkBuddy.WorkBuddy"), "WorkBuddy");
+    }
+
+    #[test]
+    fn detects_new_toasts_even_after_sqlite_order_regresses() {
+        // Seed with a high Order row (e.g. 7861 before Action Center clear / 3-day expiry).
+        let mut seen = HashSet::from([(30931u32, 134_400_000_000_000_000i64)]);
+        // After the high-Order toast is purged, SQLite (INTEGER PRIMARY KEY without AUTOINCREMENT)
+        // assigns a lower Order (7085) to the next arriving toast.
+        let rows = vec![(7085i64, 30932u32, 134_400_500_000_000_000i64)];
+        let (present, unseen) = collect_unseen_toast_keys(&rows, &seen);
+        assert_eq!(unseen, vec![(30932u32, 134_400_500_000_000_000i64)]);
+        for k in unseen {
+            seen.insert(k);
+        }
+        // Re-scanning the same row must not re-emit.
+        let (_present2, unseen2) = collect_unseen_toast_keys(&rows, &seen);
+        assert!(unseen2.is_empty());
+        // Updating the same Id with a newer ArrivalTime (ON CONFLICT REPLACE) must emit.
+        let replaced = vec![(7085i64, 30932u32, 134_400_900_000_000_000i64)];
+        let (_present3, unseen3) = collect_unseen_toast_keys(&replaced, &seen);
+        assert_eq!(unseen3, vec![(30932u32, 134_400_900_000_000_000i64)]);
+        // Pruning never drops still-present keys.
+        prune_seen_toast_keys(&mut seen, &present, filetime_to_unix_ms(134_401_000_000_000_000i64));
+        assert!(seen.contains(&(30932u32, 134_400_500_000_000_000i64)));
     }
 
     #[test]

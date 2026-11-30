@@ -340,6 +340,47 @@ async function toggleMute() {
   }
 }
 
+// ---- Windows 通知总开关状态检测 ----
+const windowsToastOff = ref(false)
+const toastStatusChecking = ref(false)
+let toastFocusBound = false
+
+async function refreshWindowsToastStatus(manual = false) {
+  if (manual) toastStatusChecking.value = true
+  try {
+    const mode = await invoke<string>('get_windows_dnd_mode')
+    windowsToastOff.value = mode === 'toasts-off'
+  } catch {
+    windowsToastOff.value = false
+  } finally {
+    if (manual) toastStatusChecking.value = false
+  }
+}
+
+function onWindowFocusCheckToast() {
+  void refreshWindowsToastStatus(false)
+}
+
+function bindToastFocusListener() {
+  if (toastFocusBound) return
+  window.addEventListener('focus', onWindowFocusCheckToast)
+  toastFocusBound = true
+}
+
+function unbindToastFocusListener() {
+  if (!toastFocusBound) return
+  window.removeEventListener('focus', onWindowFocusCheckToast)
+  toastFocusBound = false
+}
+
+async function openWindowsNotifSettings() {
+  try {
+    await invoke('open_focus_assist_settings')
+  } catch {
+    /* ignore */
+  }
+}
+
 function handleClearAll() {
   const items = Array.from(document.querySelectorAll('.notif-scroll .notif-item')).slice(0, 4) as HTMLElement[]
   for (const el of items) triggerPixelDissolveAtElement(el, 'accent')
@@ -349,10 +390,22 @@ function handleClearAll() {
 onMounted(() => {
   refreshVolume()
   pruneExpiredRecords()
+  void refreshWindowsToastStatus(false)
+  bindToastFocusListener()
 })
-onActivated(pruneExpiredRecords)
+onActivated(() => {
+  pruneExpiredRecords()
+  void refreshWindowsToastStatus(false)
+  bindToastFocusListener()
+})
 // Cached pages must not retain mail bodies after leaving for account settings.
-onDeactivated(() => { selectedEmail.value = null })
+onDeactivated(() => {
+  selectedEmail.value = null
+  unbindToastFocusListener()
+})
+onUnmounted(() => {
+  unbindToastFocusListener()
+})
 </script>
 
 <template>
@@ -401,6 +454,35 @@ onDeactivated(() => { selectedEmail.value = null })
       </div>
     </div>
     <div class="notif-scroll">
+      <section
+        v-if="settings.systemNotificationMirror && windowsToastOff"
+        class="toast-off-banner"
+        role="alert"
+      >
+        <div class="toast-off-head">
+          <span class="toast-off-title">Windows「通知」总开关已关闭</span>
+          <div class="toast-off-actions">
+            <button
+              type="button"
+              class="copy-btn"
+              :disabled="toastStatusChecking"
+              @click="refreshWindowsToastStatus(true)"
+            >
+              {{ toastStatusChecking ? '检测中…' : '刷新' }}
+            </button>
+            <button
+              type="button"
+              class="copy-btn toast-off-cta"
+              @click="openWindowsNotifSettings"
+            >
+              去开启
+            </button>
+          </div>
+        </div>
+        <div class="toast-off-desc">
+          系统已停止下发 AI 与其他应用通知。请在系统设置打开顶部「通知」；如需隐藏右下角原生弹窗，再打开「请勿打扰」。
+        </div>
+      </section>
       <Transition name="pixel-vanish" @before-leave="el => triggerPixelDissolveAtElement(el, 'accent')">
       <section
         v-if="lastFocusMissed && lastFocusMissed.total > 0"
@@ -866,6 +948,48 @@ onDeactivated(() => { selectedEmail.value = null })
 .notif-scroll::-webkit-scrollbar-thumb {
   background: var(--ui-hover);
   border-radius: 2px;
+}
+
+.toast-off-banner {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 11px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, #e5993e 42%, var(--v2-line));
+  background: color-mix(in srgb, #e5993e 11%, var(--v2-surface));
+  box-shadow: inset 0 1px 0 var(--v2-specular);
+}
+
+.toast-off-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.toast-off-title {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: color-mix(in srgb, #c97716 78%, var(--v2-ink));
+}
+
+.toast-off-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.toast-off-cta {
+  color: var(--v2-accent);
+  border-color: color-mix(in srgb, var(--v2-accent) 42%, var(--v2-line));
+}
+
+.toast-off-desc {
+  font-size: 10.5px;
+  line-height: 1.5;
+  color: var(--v2-secondary);
 }
 
 .notif-group {
