@@ -606,25 +606,23 @@ function steppedBarHeight(pomodoros: number): string {
   display: grid;
   grid-template-columns: repeat(var(--seg-count, 2), minmax(0, 1fr));
   align-items: center;
-  background-color: var(--ui-well);
-  background-image: var(--pixel-dot-grid);
+  background: color-mix(in srgb, var(--v2-surface) 52%, transparent);
   border: 1px solid var(--v2-line);
-  box-shadow: var(--pixel-lcd-well);
-  border-radius: 9px;
-  padding: 3px;
+  box-shadow: none;
+  border-radius: 10px;
+  padding: 2px;
 }
 
 .seg-pixel-thumb {
   position: absolute;
-  top: 3px;
-  bottom: 3px;
-  left: 3px;
-  width: calc((100% - 6px) / var(--seg-count, 2));
-  border-radius: 6px;
+  top: 2px;
+  bottom: 2px;
+  left: 2px;
+  width: calc((100% - 4px) / var(--seg-count, 2));
+  border-radius: 8px;
   background-color: var(--v2-accent);
-  background-image: var(--pixel-dither);
-  border: 1px solid color-mix(in srgb, #000 18%, var(--v2-accent));
-  box-shadow: var(--pixel-bevel-sm);
+  border: 1px solid color-mix(in srgb, var(--v2-accent) 82%, transparent);
+  box-shadow: var(--floating-pill-shadow);
   transform: translate3d(calc(var(--seg-index, 0) * 100%), 0, 0);
   transition: transform 220ms cubic-bezier(0.22, 1.06, 0.36, 1), box-shadow 160ms ease;
   pointer-events: none;
@@ -633,9 +631,9 @@ function steppedBarHeight(pomodoros: number): string {
 
 .seg-pixel-thumb.is-gliding {
   box-shadow:
-    calc(var(--seg-dir, 1) * -4px) 0 0 color-mix(in srgb, var(--v2-accent) 34%, transparent),
-    calc(var(--seg-dir, 1) * -8px) 0 0 color-mix(in srgb, var(--v2-accent) 14%, transparent),
-    var(--pixel-bevel-sm);
+    calc(var(--seg-dir, 1) * -4px) 0 0 color-mix(in srgb, var(--v2-accent) 24%, transparent),
+    calc(var(--seg-dir, 1) * -8px) 0 0 color-mix(in srgb, var(--v2-accent) 10%, transparent),
+    var(--floating-pill-shadow);
 }
 
 .tab {

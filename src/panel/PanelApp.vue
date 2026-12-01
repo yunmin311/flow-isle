@@ -667,15 +667,15 @@ async function closeWindow() {
   }
 }
 
-/* 颗粒层：只在磨砂/亚克力开启，亮面保持干净 */
+/* 极细丝绒颗粒：仅微雾/哑光轻度开启，绝不显脏 */
 .panel-sheen::after {
   content: '';
   position: absolute;
   inset: 0;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='100' height='100'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='4'/%3E%3C/filter%3E%3Crect width='100' height='100' filter='url(%23n)' opacity='0.5'/%3E%3C/svg%3E");
-  background-size: var(--panel-grain-size, 100px);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='96' height='96'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3'/%3E%3C/filter%3E%3Crect width='96' height='96' filter='url(%23n)' opacity='0.45'/%3E%3C/svg%3E");
+  background-size: var(--panel-grain-size, 96px);
   filter: grayscale(1);
-  mix-blend-mode: soft-light;
+  mix-blend-mode: overlay;
   opacity: var(--panel-grain, 0);
   pointer-events: none;
 }
@@ -684,65 +684,53 @@ async function closeWindow() {
   background: var(--panel-vignette-bg);
 }
 
-/* 亮面：最透的清玻璃，顶部长条高光 + 斜向反光，无颗粒 */
+/* 清透琉璃：干净通透、纯白顶边高光线，无斜纹无噪点 */
 .glass-bright {
   --panel-mode-sheen:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.50), rgba(255, 255, 255, 0) 15%),
-    linear-gradient(112deg, rgba(255, 255, 255, 0) 33%, rgba(255, 255, 255, 0.24) 44%, rgba(255, 255, 255, 0) 57%),
-    radial-gradient(70% 42% at 88% 6%, rgba(255, 255, 255, 0.22), transparent 70%);
+    linear-gradient(180deg, rgba(255, 255, 255, 0.34) 0%, rgba(255, 255, 255, 0.06) 10%, rgba(255, 255, 255, 0) 24%);
   --panel-sheen-opacity: 1;
   --panel-grain: 0;
 }
 
 .glass-bright .panel-card {
   border-color: var(--panel-shell-border);
-  box-shadow:
-    inset 0 1px 0 var(--v2-specular),
-    inset 0 -1px 0 var(--v2-shadow);
+  box-shadow: var(--panel-shell-edge);
 }
 
 .glass-bright .panel-vignette {
-  opacity: 0.25;
+  opacity: 0;
 }
 
-/* 主题磨砂：以宽幅漫反射和可见颗粒形成雾面。 */
+/* 微雾凝霜：柔和顶边漫反射 + 极微细丝绒感，干净不偏色 */
 .glass-frost {
   --panel-mode-sheen:
-    radial-gradient(120% 82% at 46% -6%, rgba(255, 255, 255, 0.22), transparent 70%),
-    radial-gradient(85% 64% at 93% 35%, var(--v2-glow), transparent 72%);
+    radial-gradient(110% 52% at 50% -10%, rgba(255, 255, 255, 0.16), transparent 68%);
   --panel-sheen-opacity: 1;
-  --panel-grain: 0.32;
-  --panel-grain-size: 118px;
+  --panel-grain: 0.035;
+  --panel-grain-size: 96px;
 }
 
 .glass-frost .panel-card {
   border-color: var(--panel-shell-border);
-  box-shadow:
-    inset 0 1px 0 var(--v2-specular),
-    inset 0 -1px 0 var(--v2-shadow);
+  box-shadow: var(--panel-shell-edge);
 }
 
 .glass-frost .panel-vignette {
-  background: linear-gradient(180deg, transparent 45%, color-mix(in srgb, var(--v2-glow) 35%, transparent));
+  background: none;
 }
 
-/* 哑光亚克力：跟随主题色，最厚实的哑光玻璃，纵向明暗 + 细颗粒 */
+/* 静谧哑光：高不透明纯陶瓷/曜石质感，聚焦阅读零干扰 */
 .glass-acrylic {
   --panel-mode-sheen:
-    linear-gradient(180deg,
-      rgba(255, 255, 255, 0.14) 0%,
-      transparent 40%,
-      color-mix(in srgb, var(--focus-color) 11%, transparent) 100%);
+    linear-gradient(180deg, rgba(255, 255, 255, 0.09) 0%, rgba(255, 255, 255, 0) 14%);
   --panel-sheen-opacity: 1;
-  --panel-grain: 0.24;
-  --panel-grain-size: 62px;
+  --panel-grain: 0.02;
+  --panel-grain-size: 72px;
 }
 
 .glass-acrylic .panel-card {
   border-color: var(--panel-shell-border);
-  box-shadow:
-    inset 0 1px 0 var(--v2-specular),
-    inset 0 -1px 0 var(--v2-shadow);
+  box-shadow: var(--panel-shell-edge);
 }
 
 .glass-acrylic .panel-vignette {
@@ -910,27 +898,23 @@ async function closeWindow() {
   grid-template-columns: repeat(7, minmax(0, 1fr));
   align-items: center;
   width: 100%;
-  padding: 3px;
+  padding: 2px 0;
   border-radius: 10px;
-  background-color: var(--ui-well);
-  background-image: var(--pixel-dot-grid);
-  border: 1px solid var(--v2-line);
-  box-shadow: var(--pixel-lcd-well);
+  background: transparent;
+  border: none;
+  box-shadow: none;
 }
 
 .nav-pixel-slider {
   position: absolute;
-  top: 3px;
-  bottom: 3px;
-  left: 3px;
-  width: calc((100% - 6px) / var(--nav-count, 7));
-  border-radius: 7px;
+  top: 2px;
+  bottom: 2px;
+  left: 0;
+  width: calc(100% / var(--nav-count, 7));
+  border-radius: 9px;
   background-color: var(--v2-surface);
-  background-image: var(--pixel-dither);
-  border: 1.5px solid color-mix(in srgb, var(--v2-accent) 74%, var(--v2-line));
-  box-shadow:
-    var(--pixel-keycap),
-    0 0 0 1px color-mix(in srgb, var(--v2-accent) 14%, transparent);
+  border: 1px solid color-mix(in srgb, var(--v2-accent) 28%, var(--v2-line));
+  box-shadow: var(--floating-pill-shadow);
   transform: translate3d(calc(var(--nav-index, 0) * 100%), 0, 0);
   transition: transform 230ms cubic-bezier(0.22, 1.06, 0.36, 1), box-shadow 180ms ease;
   pointer-events: none;
@@ -941,11 +925,11 @@ async function closeWindow() {
   content: '';
   position: absolute;
   top: 2px;
-  left: 3px;
-  width: 5px;
+  left: 5px;
+  width: 6px;
   height: 2px;
   background: var(--v2-specular);
-  opacity: 0.9;
+  opacity: 0.85;
 }
 
 .nav-pixel-slider::after {
@@ -955,15 +939,16 @@ async function closeWindow() {
   left: 50%;
   width: 14px;
   height: 2px;
+  border-radius: 1px;
   background: var(--v2-accent);
   transform: translateX(-50%);
 }
 
 .nav-pixel-slider.is-gliding {
   box-shadow:
-    calc(var(--nav-dir, 1) * -4px) 0 0 color-mix(in srgb, var(--v2-accent) 26%, transparent),
-    calc(var(--nav-dir, 1) * -9px) 0 0 color-mix(in srgb, var(--v2-accent) 11%, transparent),
-    var(--pixel-keycap);
+    calc(var(--nav-dir, 1) * -4px) 0 0 color-mix(in srgb, var(--v2-accent) 20%, transparent),
+    calc(var(--nav-dir, 1) * -8px) 0 0 color-mix(in srgb, var(--v2-accent) 9%, transparent),
+    var(--floating-pill-shadow);
 }
 
 .nav-btn {

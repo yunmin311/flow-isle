@@ -300,9 +300,9 @@ const displayModeOptions: Array<{ id: IslandDisplayMode; label: string; hint: st
 ]
 
 const glassOptions: Array<{ id: PanelGlass; label: string; hint: string }> = [
-  { id: 'frost', label: '主题磨砂', hint: '跟随主题色的乳白雾面，颗粒更明显' },
-  { id: 'bright', label: '亮面', hint: '高亮清透，桌面透出最多，带镜面高光' },
-  { id: 'acrylic', label: '哑光亚克力', hint: '跟随主题色的厚实哑光玻璃，颗粒更细' },
+  { id: 'frost', label: '微雾凝霜', hint: '干净丝绒雾面，柔和漫反射、通透不偏色' },
+  { id: 'bright', label: '清透琉璃', hint: '高净度清玻璃，顶边细高光、与桌面自然融合' },
+  { id: 'acrylic', label: '静谧哑光', hint: '高不透明陶瓷/曜石质感，密集文字下最聚焦' },
 ]
 
 const activeGlassHint = computed(
@@ -1111,12 +1111,11 @@ onUnmounted(() => {
   position: relative;
   width: 42px;
   height: 24px;
-  border-radius: 7px;
-  background-color: var(--ui-well);
-  background-image: var(--pixel-dot-grid);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--v2-ink) 8%, transparent);
   border: 1px solid var(--v2-line);
-  box-shadow: var(--pixel-lcd-well);
-  transition: background-color 160ms steps(4, end), border-color 160ms steps(4, end);
+  box-shadow: none;
+  transition: background-color 180ms ease, border-color 180ms ease;
 }
 
 .switch-track::before {
@@ -1742,27 +1741,27 @@ onUnmounted(() => {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 4px;
-  padding: 6px 3px;
-  border-radius: 8px;
+  gap: 5px;
+  padding: 7px 4px;
+  border-radius: 10px;
   border: 1px solid var(--v2-line);
-  background: var(--ui-well);
+  background: color-mix(in srgb, var(--v2-surface) 60%, transparent);
   cursor: pointer;
-  transition: all 0.2s;
+  transition: border-color 160ms ease, background-color 160ms ease, box-shadow 160ms ease;
   text-align: center;
 }
 
 .theme-card:hover {
-  background: var(--ui-well);
-  border-color: var(--v2-muted);
+  background: var(--v2-surface);
+  border-color: color-mix(in srgb, var(--v2-ink) 24%, var(--v2-line));
 }
 
 .theme-card.active {
-  background-color: color-mix(in srgb, var(--v2-accent) 9%, var(--v2-surface));
-  background-image: repeating-conic-gradient(color-mix(in srgb, var(--v2-accent) 9%, transparent) 0% 25%, transparent 0% 50%);
-  background-size: 6px 6px;
+  background: var(--v2-surface);
   border-color: var(--v2-accent);
-  box-shadow: inset 0 -2px 0 color-mix(in srgb, var(--v2-accent) 42%, transparent);
+  box-shadow:
+    var(--floating-pill-shadow),
+    0 0 0 1px color-mix(in srgb, var(--v2-accent) 22%, transparent);
 }
 
 .theme-preview {
@@ -1773,7 +1772,7 @@ onUnmounted(() => {
   border-radius: 6px;
   background: var(--v2-surface);
   border: 1px solid var(--v2-line);
-  box-shadow: var(--pixel-lcd-well);
+  box-shadow: none;
 }
 
 .preview-pill {

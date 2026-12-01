@@ -241,13 +241,13 @@ textarea:focus-visible,
   color: var(--v2-on-accent);
 }
 
-/* ===== 底栏：固定 43px，不覆盖正文 ===== */
+/* ===== 底栏：固定 44px 平面轻底栏，不覆盖正文 ===== */
 #app .panel-root .panel-nav {
-  flex: 0 0 43px;
-  height: 43px;
+  flex: 0 0 44px;
+  height: 44px;
   margin: 0;
-  padding: 8px 16px;
-  gap: 6px;
+  padding: 5px 10px;
+  gap: 0;
   background: transparent;
   border: 0;
   border-top: 1px solid var(--v2-line);
@@ -259,8 +259,8 @@ textarea:focus-visible,
   min-width: 0;
   flex-direction: row;
   gap: 4px;
-  min-height: 26px;
-  padding: 6px 4px;
+  min-height: 30px;
+  padding: 5px 3px 6px;
   border-radius: 8px;
   color: var(--v2-muted);
   font-size: 11px;
@@ -268,12 +268,12 @@ textarea:focus-visible,
 
 #app .panel-root .nav-btn:hover {
   color: var(--v2-ink);
-  background: var(--ui-hover);
+  background: transparent;
 }
 
 #app .panel-root .nav-btn.active {
   color: var(--v2-accent);
-  background: var(--ui-well);
+  background: transparent;
 }
 
 #app .panel-root .nav-icon {
@@ -1484,26 +1484,24 @@ textarea:focus-visible,
   gap: 0;
   width: 100%;
   max-width: 100%;
-  padding: 3px;
-  background-color: var(--ui-well);
-  background-image: var(--pixel-dot-grid);
+  padding: 2px;
+  background: color-mix(in srgb, var(--v2-surface) 48%, transparent);
   border: 1px solid var(--v2-line);
-  box-shadow: var(--pixel-lcd-well);
+  box-shadow: none;
   border-radius: 10px;
   overflow: hidden;
 }
 
 #app .panel-root .settings-page .mode-toggle .seg-pixel-thumb {
   position: absolute;
-  top: 3px;
-  bottom: 3px;
-  left: 3px;
-  width: calc((100% - 6px) / var(--seg-count, 3));
-  border-radius: 7px;
+  top: 2px;
+  bottom: 2px;
+  left: 2px;
+  width: calc((100% - 4px) / var(--seg-count, 3));
+  border-radius: 8px;
   background-color: var(--v2-accent);
-  background-image: var(--pixel-dither);
-  border: 1px solid color-mix(in srgb, #000 18%, var(--v2-accent));
-  box-shadow: var(--pixel-bevel-sm);
+  border: 1px solid color-mix(in srgb, var(--v2-accent) 82%, transparent);
+  box-shadow: var(--floating-pill-shadow);
   transform: translate3d(calc(var(--seg-index, 0) * 100%), 0, 0);
   transition: transform 220ms cubic-bezier(0.22, 1.06, 0.36, 1);
   pointer-events: none;
@@ -2146,31 +2144,30 @@ textarea:focus-visible,
   color: var(--v2-muted);
 }
 
-/* Settings: content-first groups, pixel sliding tab rail. */
+/* Settings: flush top tab strip + floating glass pill (no sunken trough). */
 #app .panel-root .settings-page .settings-tabs {
   position: relative;
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 0;
-  margin: 4px 0 10px;
-  padding: 3px;
-  border-radius: 10px;
-  background-color: var(--ui-well);
-  background-image: var(--pixel-dot-grid);
-  border: 1px solid var(--v2-line);
-  box-shadow: var(--pixel-lcd-well);
+  margin: 2px 0 10px;
+  padding: 2px 0 6px;
+  border-radius: 0;
+  background: transparent;
+  border: none;
+  border-bottom: 1px solid var(--v2-line);
+  box-shadow: none;
 }
 #app .panel-root .settings-page .settings-tabs .settings-tab-thumb {
   position: absolute;
-  top: 3px;
-  bottom: 3px;
-  left: 3px;
-  width: calc((100% - 6px) / 4);
-  border-radius: 7px;
+  top: 2px;
+  bottom: 6px;
+  left: 0;
+  width: calc(100% / 4);
+  border-radius: 9px;
   background-color: var(--v2-surface);
-  background-image: var(--pixel-dither);
-  border: 1.5px solid color-mix(in srgb, var(--v2-accent) 74%, var(--v2-line));
-  box-shadow: var(--pixel-keycap);
+  border: 1px solid color-mix(in srgb, var(--v2-accent) 28%, var(--v2-line));
+  box-shadow: var(--floating-pill-shadow);
   transform: translate3d(calc(var(--seg-index, 0) * 100%), 0, 0);
   transition: transform 220ms cubic-bezier(0.22, 1.06, 0.36, 1);
   pointer-events: none;
@@ -2180,11 +2177,11 @@ textarea:focus-visible,
   content: '';
   position: absolute;
   top: 2px;
-  left: 3px;
-  width: 5px;
+  left: 5px;
+  width: 6px;
   height: 2px;
   background: var(--v2-specular);
-  opacity: 0.9;
+  opacity: 0.85;
 }
 #app .panel-root .settings-page .settings-tabs .settings-tab-thumb::after {
   content: '';
@@ -2193,6 +2190,7 @@ textarea:focus-visible,
   left: 50%;
   width: 14px;
   height: 2px;
+  border-radius: 1px;
   background: var(--v2-accent);
   transform: translateX(-50%);
 }

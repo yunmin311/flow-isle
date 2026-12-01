@@ -68,12 +68,12 @@ export interface Settings {
 }
 
 export const presetThemes: ThemePreset[] = [
-  { id: 'classic', name: '经典橙红', focusColor: '#b34127', breakColor: '#537b51', idleColor: '#4a8fd4', alertColor: '#e8a23a' },
-  { id: 'ocean', name: '海洋蓝绿', focusColor: '#176b86', breakColor: '#2f7a63', idleColor: '#6b8eb2', alertColor: '#c77d22' },
-  { id: 'lavender', name: '薰衣草紫', focusColor: '#79509e', breakColor: '#6f7f5a', idleColor: '#7c8ba1', alertColor: '#c98a20' },
-  { id: 'forest', name: '森林深绿', focusColor: '#3f7043', breakColor: '#3f7043', idleColor: '#8e9aaf', alertColor: '#b46e20' },
-  { id: 'cyber', name: '赛博朋克', focusColor: '#a8357c', breakColor: '#2f7a6a', idleColor: '#a29bfe', alertColor: '#b8791e' },
-  { id: 'liquid', name: 'Liquid Focus', focusColor: '#ad461e', breakColor: '#537b51', idleColor: '#776253', alertColor: '#c96a32' },
+  { id: 'mono', name: '极简黑白', focusColor: '#18181b', breakColor: '#059669', idleColor: '#6b7280', alertColor: '#d97706' },
+  { id: 'ocean', name: '晴空瓷蓝', focusColor: '#2563eb', breakColor: '#059669', idleColor: '#5b6d82', alertColor: '#d97706' },
+  { id: 'liquid', name: '柑橘日光', focusColor: '#ea580c', breakColor: '#059669', idleColor: '#6b645e', alertColor: '#d97706' },
+  { id: 'forest', name: '琉璃薄荷', focusColor: '#059669', breakColor: '#0d9488', idleColor: '#5c756c', alertColor: '#d97706' },
+  { id: 'lavender', name: '极光鸢尾', focusColor: '#7c3aed', breakColor: '#059669', idleColor: '#6b6482', alertColor: '#d97706' },
+  { id: 'cyber', name: '樱桃绯红', focusColor: '#e11d48', breakColor: '#059669', idleColor: '#78626e', alertColor: '#d97706' },
 ]
 
 const SETTINGS_FILE = 'focus-island/settings.json'
@@ -223,38 +223,39 @@ function hexToRgb(value: string): [number, number, number] {
 }
 
 function applyThemeToDOM() {
-  const theme = presetThemes.find(t => t.id === settings.value.activeThemeId) ?? presetThemes[5]
+  const theme = presetThemes.find(t => t.id === settings.value.activeThemeId)
+    ?? (settings.value.activeThemeId === 'classic'
+      ? { id: 'classic', name: '经典朱红', focusColor: '#dc2626', breakColor: '#059669', idleColor: '#64748b', alertColor: '#d97706' }
+      : presetThemes[1])
   const root = document.documentElement
   const resolvedColorMode = resolveColorMode(settings.value.colorMode)
   root.dataset.colorMode = resolvedColorMode
   root.dataset.themeId = theme.id
   root.style.setProperty('--island-scale', String(settings.value.islandScale))
 
-  // 单层玻璃：透明度只算在外壳上；内容卡片用 theme.css 里的轻叠加，不再各自变成半透明层
+  // 单层纯静玻璃：基底保持高净度中性瓷白/深曜石黑，不再把整张窗口染成有色塑料膜
   const computed = getComputedStyle(root)
   const shell = hexToRgb(computed.getPropertyValue('--v2-shell'))
   const panelOpacity = Math.min(1, Math.max(0.4, settings.value.panelOpacity))
   const opacityProgress = (panelOpacity - 0.4) / 0.6
   const islandProgress = (Math.min(1, Math.max(0.4, settings.value.islandOpacity)) - 0.4) / 0.6
-  const islandAlpha = 0.78 + 0.22 * islandProgress
+  const islandAlpha = 0.84 + 0.16 * islandProgress
   const glass = settings.value.panelGlass
   const dark = resolvedColorMode === 'dark'
 
-  // WebView2 无系统级背景模糊；在真实文字/网页桌面之上必须保持足够托底不透明度，避免背景文字透出干扰阅读。
+  // 三档材质清晰拉开质感层次，同时在密集文字/IDE 之上保持极佳可读性
   const panelAlpha = glass === 'bright'
-    ? 0.80 + 0.20 * Math.pow(opacityProgress, 0.72)
+    ? 0.78 + 0.18 * Math.pow(opacityProgress, 0.78)
     : glass === 'frost'
-      ? 0.82 + 0.18 * Math.pow(opacityProgress, 0.78)
-      : 0.86 + 0.14 * Math.pow(opacityProgress, 0.82)
+      ? 0.87 + 0.11 * Math.pow(opacityProgress, 0.82)
+      : 0.94 + 0.06 * Math.pow(opacityProgress, 0.85)
 
-  // 取主题光晕的色值，外壳的透明度独立由滑条控制。
-  const glow = hexToRgb(computed.getPropertyValue('--v2-glow'))
-  const glowMix = glass === 'frost' ? 0.13 : dark ? 0.28 : 0.36
+  // 仅在 bright 模式轻微提亮表层空气感，彻底停止混入高比例主题色块
   const panelColor = glass === 'bright'
-    ? shell.map(channel => Math.round(channel + (255 - channel) * (dark ? 0.11 : 0.36)))
-    : shell.map((channel, i) => Math.round(channel + (glow[i] - channel) * glowMix))
-  root.style.setProperty('--panel-shell-bg', `rgba(${panelColor.join(', ')}, ${panelAlpha})`)
-  root.style.setProperty('--island-shell-bg', `rgba(${shell[0]}, ${shell[1]}, ${shell[2]}, ${islandAlpha})`)
+    ? shell.map(channel => Math.round(channel + (dark ? 10 : (255 - channel) * 0.45)))
+    : shell
+  root.style.setProperty('--panel-shell-bg', `rgba(${panelColor.join(', ')}, ${panelAlpha.toFixed(3)})`)
+  root.style.setProperty('--island-shell-bg', `rgba(${shell[0]}, ${shell[1]}, ${shell[2]}, ${islandAlpha.toFixed(3)})`)
 }
 
 async function load() {

@@ -168,14 +168,13 @@ async function clearAll() {
   width: 30px;
   height: 18px;
   margin: 0;
-  border-radius: 5px;
+  border-radius: 6px;
   border: 1px solid var(--v2-line);
-  background-color: var(--ui-well);
-  background-image: var(--pixel-dot-grid);
-  box-shadow: var(--pixel-lcd-well);
+  background: color-mix(in srgb, var(--v2-ink) 8%, transparent);
+  box-shadow: none;
   cursor: pointer;
   flex-shrink: 0;
-  transition: background-color 150ms steps(4, end), border-color 150ms steps(4, end);
+  transition: background-color 180ms ease, border-color 180ms ease;
 }
 .capture-switch::after {
   content: '';

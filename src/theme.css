@@ -1,252 +1,296 @@
-/* FlowIsle V2 · Liquid Focus 主题 token
-   六套主题完整映射 ink / secondary / surface / shell / glow / line / accent / on-accent。
-   所有组件消费语义变量，保留每套主题自身的冷暖色相，不再被全局中性灰覆写。 */
+/* FlowIsle · Pure Pixel-Glass 主题 Token
+   中性高净度玻璃基底（纯瓷白 / 深曜石黑）+ 聚焦高明度强调色；
+   彻底去除发灰浊底、暗角蒙层与凹槽内阴影，保证在任意壁纸与窗口上都通透融合。 */
 
 :root {
-  --v2-ink: #35291f;
-  --v2-secondary: #776253;
-  --v2-muted: #7f6b5a;
-  --v2-surface: #fffaf0e6;
-  --v2-shell: #fff5e5;
-  --v2-glow: #ffc98050;
-  --v2-line: #74533133;
-  --v2-accent: #ad461e;
-  --v2-on-accent: #fff9ee;
-  --v2-popover: #fffaf2;
-  --v2-shadow: #5f351520;
-  --v2-break: #537b51;
-  --v2-idle: #776253;
-  --v2-alert: #c96a32;
-  --v2-danger: #b84237;
+  --v2-ink: #12151c;
+  --v2-secondary: #4e5666;
+  --v2-muted: #767f92;
+  --v2-surface: #ffffffeb;
+  --v2-shell: #f9fafc;
+  --v2-glow: #3b82f624;
+  --v2-line: #0f172a1a;
+  --v2-accent: #2563eb;
+  --v2-on-accent: #ffffff;
+  --v2-popover: #ffffff;
+  --v2-shadow: #0f172a16;
+  --v2-break: #059669;
+  --v2-idle: #64748b;
+  --v2-alert: #d97706;
+  --v2-danger: #dc2626;
   --font-ui: 'Segoe UI', 'Microsoft YaHei UI', 'Microsoft YaHei', -apple-system, BlinkMacSystemFont, sans-serif;
   --font-mono: 'Cascadia Mono', 'SF Mono', Consolas, monospace;
   color-scheme: light;
 }
 
-:root[data-theme-id="classic"] {
-  --v2-ink: #37271f;
-  --v2-secondary: #795a4e;
-  --v2-muted: #7b5d51;
-  --v2-surface: #fff7f0e6;
-  --v2-shell: #fff0e0;
-  --v2-glow: #f3935d50;
-  --v2-line: #9a513b33;
-  --v2-accent: #b34127;
-  --v2-on-accent: #fffaf5;
-  --v2-popover: #fff8f2;
-  --v2-shadow: #6a2f161e;
-  --v2-break: #537b51;
-  --v2-idle: #4a8fd4;
-  --v2-alert: #e8a23a;
+/* ① 极简黑白 Studio Mono */
+:root[data-theme-id="mono"] {
+  --v2-ink: #111318;
+  --v2-secondary: #4b505c;
+  --v2-muted: #747b89;
+  --v2-surface: #ffffffeb;
+  --v2-shell: #fafbfc;
+  --v2-glow: #11131814;
+  --v2-line: #1113181a;
+  --v2-accent: #18181b;
+  --v2-on-accent: #ffffff;
+  --v2-popover: #ffffff;
+  --v2-shadow: #09090b16;
+  --v2-break: #059669;
+  --v2-idle: #6b7280;
+  --v2-alert: #d97706;
 }
 
+/* ② 晴空瓷蓝 Porcelain Sky */
 :root[data-theme-id="ocean"] {
-  --v2-ink: #173e49;
-  --v2-secondary: #4f6e77;
-  --v2-muted: #58757d;
-  --v2-surface: #f0fbfbe6;
-  --v2-shell: #e2f6f5;
-  --v2-glow: #7bced24d;
-  --v2-line: #39778433;
-  --v2-accent: #176b86;
-  --v2-on-accent: #f6ffff;
-  --v2-popover: #f4fcfc;
-  --v2-shadow: #163d481e;
-  --v2-break: #2f7a63;
-  --v2-idle: #4f6e77;
-  --v2-alert: #c77d22;
+  --v2-ink: #0f172a;
+  --v2-secondary: #475569;
+  --v2-muted: #6e7d92;
+  --v2-surface: #ffffffeb;
+  --v2-shell: #f8fafd;
+  --v2-glow: #2563eb22;
+  --v2-line: #0f172a18;
+  --v2-accent: #2563eb;
+  --v2-on-accent: #ffffff;
+  --v2-popover: #ffffff;
+  --v2-shadow: #0f172a16;
+  --v2-break: #059669;
+  --v2-idle: #5b6d82;
+  --v2-alert: #d97706;
 }
 
-:root[data-theme-id="lavender"] {
-  --v2-ink: #403249;
-  --v2-secondary: #756481;
-  --v2-muted: #7a6986;
-  --v2-surface: #fbf6ffe6;
-  --v2-shell: #f0e7fa;
-  --v2-glow: #bf9de550;
-  --v2-line: #8662a033;
-  --v2-accent: #79509e;
-  --v2-on-accent: #fffbff;
-  --v2-popover: #fcf8ff;
-  --v2-shadow: #4b2d601e;
-  --v2-break: #5d7a56;
-  --v2-idle: #756481;
-  --v2-alert: #c98a20;
-}
-
-:root[data-theme-id="forest"] {
-  --v2-ink: #273e2b;
-  --v2-secondary: #5d745e;
-  --v2-muted: #627862;
-  --v2-surface: #f5fbefe6;
-  --v2-shell: #eaf2de;
-  --v2-glow: #9bc48050;
-  --v2-line: #5e805033;
-  --v2-accent: #3f7043;
-  --v2-on-accent: #fafff3;
-  --v2-popover: #f8fdf2;
-  --v2-shadow: #29452b1e;
-  --v2-break: #3f7043;
-  --v2-idle: #5d745e;
-  --v2-alert: #b46e20;
-}
-
-:root[data-theme-id="cyber"] {
-  --v2-ink: #482c47;
-  --v2-secondary: #7e5d7a;
-  --v2-muted: #82627e;
-  --v2-surface: #fff4fde6;
-  --v2-shell: #f9e6f3;
-  --v2-glow: #ee9fc950;
-  --v2-line: #a25e9533;
-  --v2-accent: #a8357c;
-  --v2-on-accent: #fffaff;
-  --v2-popover: #fff7fd;
-  --v2-shadow: #5c1f4b1e;
-  --v2-break: #2f7a6a;
-  --v2-idle: #7e5d7a;
-  --v2-alert: #b8791e;
-}
-
+/* ③ 柑橘日光 Tangerine Pop */
 :root[data-theme-id="liquid"] {
-  --v2-ink: #35291f;
-  --v2-secondary: #776253;
-  --v2-muted: #7f6b5a;
-  --v2-surface: #fffaf0e6;
-  --v2-shell: #fff5e5;
-  --v2-glow: #ffc98050;
-  --v2-line: #74533133;
-  --v2-accent: #ad461e;
-  --v2-on-accent: #fff9ee;
-  --v2-popover: #fffaf2;
-  --v2-shadow: #5f351520;
-  --v2-break: #537b51;
-  --v2-idle: #776253;
-  --v2-alert: #c96a32;
+  --v2-ink: #181412;
+  --v2-secondary: #57504b;
+  --v2-muted: #7f766f;
+  --v2-surface: #ffffffeb;
+  --v2-shell: #fcfbfa;
+  --v2-glow: #ea580c22;
+  --v2-line: #1c19171a;
+  --v2-accent: #ea580c;
+  --v2-on-accent: #ffffff;
+  --v2-popover: #ffffff;
+  --v2-shadow: #1c191716;
+  --v2-break: #059669;
+  --v2-idle: #6b645e;
+  --v2-alert: #d97706;
 }
+
+/* ④ 琉璃薄荷 Mint Prism */
+:root[data-theme-id="forest"] {
+  --v2-ink: #0f1f1a;
+  --v2-secondary: #466057;
+  --v2-muted: #6a8279;
+  --v2-surface: #ffffffeb;
+  --v2-shell: #f8fbfa;
+  --v2-glow: #05966922;
+  --v2-line: #0f1f1a18;
+  --v2-accent: #059669;
+  --v2-on-accent: #ffffff;
+  --v2-popover: #ffffff;
+  --v2-shadow: #0f1f1a16;
+  --v2-break: #0d9488;
+  --v2-idle: #5c756c;
+  --v2-alert: #d97706;
+}
+
+/* ⑤ 极光鸢尾 Aurora Iris */
+:root[data-theme-id="lavender"] {
+  --v2-ink: #171326;
+  --v2-secondary: #544d6b;
+  --v2-muted: #7a7291;
+  --v2-surface: #ffffffeb;
+  --v2-shell: #faf9fd;
+  --v2-glow: #7c3aed22;
+  --v2-line: #1e163818;
+  --v2-accent: #7c3aed;
+  --v2-on-accent: #ffffff;
+  --v2-popover: #ffffff;
+  --v2-shadow: #1e163816;
+  --v2-break: #059669;
+  --v2-idle: #6b6482;
+  --v2-alert: #d97706;
+}
+
+/* ⑥ 樱桃绯红 Cherry Pop */
+:root[data-theme-id="cyber"] {
+  --v2-ink: #1e1218;
+  --v2-secondary: #634d58;
+  --v2-muted: #876f7b;
+  --v2-surface: #ffffffeb;
+  --v2-shell: #fdfafb;
+  --v2-glow: #e11d4822;
+  --v2-line: #29121e18;
+  --v2-accent: #e11d48;
+  --v2-on-accent: #ffffff;
+  --v2-popover: #ffffff;
+  --v2-shadow: #29121e16;
+  --v2-break: #059669;
+  --v2-idle: #78626e;
+  --v2-alert: #d97706;
+}
+
+/* 兼容旧版 classic ID（平滑映射到高净度朱红） */
+:root[data-theme-id="classic"] {
+  --v2-ink: #1c1412;
+  --v2-secondary: #5c4f4a;
+  --v2-muted: #82736d;
+  --v2-surface: #ffffffeb;
+  --v2-shell: #fcfbfa;
+  --v2-glow: #dc262622;
+  --v2-line: #1c19171a;
+  --v2-accent: #dc2626;
+  --v2-on-accent: #ffffff;
+  --v2-popover: #ffffff;
+  --v2-shadow: #1c191716;
+  --v2-break: #059669;
+  --v2-idle: #64748b;
+  --v2-alert: #d97706;
+}
+
+/* ==================== 深色模式：纯曜石墨基底 + 晶亮高净度强调色 ==================== */
 
 :root[data-color-mode="dark"] {
-  --v2-ink: #faf1e6;
-  --v2-secondary: #cbb9a8;
-  --v2-muted: #9e8c7b;
-  --v2-surface: #261f1be8;
-  --v2-shell: #1a1512;
-  --v2-glow: #e07b392e;
-  --v2-line: #f5d8b826;
-  --v2-accent: #f39c64;
-  --v2-on-accent: #24130a;
-  --v2-popover: #2d241f;
-  --v2-shadow: #00000078;
-  --v2-break: #8ec98c;
-  --v2-idle: #cbb9a8;
-  --v2-alert: #f5be74;
-  --v2-danger: #f58279;
+  --v2-ink: #f4f6fa;
+  --v2-secondary: #a1a8b8;
+  --v2-muted: #767f92;
+  --v2-surface: #171b24eb;
+  --v2-shell: #0e1117;
+  --v2-glow: #38bdf826;
+  --v2-line: #ffffff1a;
+  --v2-accent: #38bdf8;
+  --v2-on-accent: #07131d;
+  --v2-popover: #1c212c;
+  --v2-shadow: #00000059;
+  --v2-break: #34d399;
+  --v2-idle: #94a3b8;
+  --v2-alert: #fbbf24;
+  --v2-danger: #f87171;
   color-scheme: dark;
 }
 
-:root[data-theme-id="classic"][data-color-mode="dark"] {
-  --v2-ink: #fceee6;
-  --v2-secondary: #cbb2a4;
-  --v2-muted: #9e877a;
-  --v2-surface: #271d19e8;
-  --v2-shell: #1b1411;
-  --v2-glow: #e16b332e;
-  --v2-line: #f2be9a26;
-  --v2-accent: #f4956b;
-  --v2-on-accent: #26120b;
-  --v2-popover: #2f231e;
-  --v2-shadow: #00000078;
-  --v2-break: #8ec98c;
-  --v2-idle: #93bfe6;
-  --v2-alert: #f5be74;
+:root[data-theme-id="mono"][data-color-mode="dark"] {
+  --v2-ink: #f8fafc;
+  --v2-secondary: #a1a6b3;
+  --v2-muted: #737987;
+  --v2-surface: #16181feb;
+  --v2-shell: #0d0f14;
+  --v2-glow: #ffffff14;
+  --v2-line: #ffffff1a;
+  --v2-accent: #f4f6fa;
+  --v2-on-accent: #0d0f14;
+  --v2-popover: #1c1f27;
+  --v2-shadow: #00000060;
+  --v2-break: #34d399;
+  --v2-idle: #9ca3af;
+  --v2-alert: #fbbf24;
 }
 
 :root[data-theme-id="ocean"][data-color-mode="dark"] {
-  --v2-ink: #e8f7f8;
-  --v2-secondary: #9ec2cb;
-  --v2-muted: #7699a3;
-  --v2-surface: #152b31e8;
-  --v2-shell: #0e1e23;
-  --v2-glow: #46a8c02e;
-  --v2-line: #8fd0e226;
-  --v2-accent: #6ed0e6;
-  --v2-on-accent: #0b242c;
-  --v2-popover: #1a343b;
-  --v2-shadow: #00000078;
-  --v2-break: #7fd4b8;
-  --v2-idle: #9ec2cb;
-  --v2-alert: #f5c378;
-}
-
-:root[data-theme-id="lavender"][data-color-mode="dark"] {
-  --v2-ink: #f3ecff;
-  --v2-secondary: #c0add8;
-  --v2-muted: #9582ad;
-  --v2-surface: #251e32e8;
-  --v2-shell: #181322;
-  --v2-glow: #aa79d62e;
-  --v2-line: #c9a8e626;
-  --v2-accent: #caa2ff;
-  --v2-on-accent: #221433;
-  --v2-popover: #2d253d;
-  --v2-shadow: #00000078;
-  --v2-break: #a8cb90;
-  --v2-idle: #c0add8;
-  --v2-alert: #f5c774;
-}
-
-:root[data-theme-id="forest"][data-color-mode="dark"] {
-  --v2-ink: #edf6e2;
-  --v2-secondary: #b0c5a1;
-  --v2-muted: #869b78;
-  --v2-surface: #1d2c20e8;
-  --v2-shell: #131e15;
-  --v2-glow: #78a8562e;
-  --v2-line: #afd09026;
-  --v2-accent: #9ed17a;
-  --v2-on-accent: #162612;
-  --v2-popover: #243628;
-  --v2-shadow: #00000078;
-  --v2-break: #9ed17a;
-  --v2-idle: #b0c5a1;
-  --v2-alert: #f5b978;
-}
-
-:root[data-theme-id="cyber"][data-color-mode="dark"] {
-  --v2-ink: #fdecf6;
-  --v2-secondary: #d4aac9;
-  --v2-muted: #a67d9c;
-  --v2-surface: #291b2ce8;
-  --v2-shell: #1b111e;
-  --v2-glow: #e96aaa2e;
-  --v2-line: #e2a2d826;
-  --v2-accent: #f88ac6;
-  --v2-on-accent: #2d0e20;
-  --v2-popover: #322136;
-  --v2-shadow: #00000078;
-  --v2-break: #7fe0c0;
-  --v2-idle: #d4aac9;
-  --v2-alert: #f5d28a;
+  --v2-ink: #f1f5f9;
+  --v2-secondary: #98a9be;
+  --v2-muted: #6c7e96;
+  --v2-surface: #141b26eb;
+  --v2-shell: #0c1018;
+  --v2-glow: #38bdf826;
+  --v2-line: #e2e8f01a;
+  --v2-accent: #38bdf8;
+  --v2-on-accent: #061824;
+  --v2-popover: #192230;
+  --v2-shadow: #0000005c;
+  --v2-break: #34d399;
+  --v2-idle: #94a3b8;
+  --v2-alert: #fbbf24;
 }
 
 :root[data-theme-id="liquid"][data-color-mode="dark"] {
-  --v2-ink: #faf1e6;
-  --v2-secondary: #cbb9a8;
-  --v2-muted: #9e8c7b;
-  --v2-surface: #261f1be8;
-  --v2-shell: #1a1512;
-  --v2-glow: #e07b392e;
-  --v2-line: #f5d8b826;
-  --v2-accent: #f39c64;
-  --v2-on-accent: #24130a;
-  --v2-popover: #2d241f;
-  --v2-shadow: #00000078;
-  --v2-break: #8ec98c;
-  --v2-idle: #cbb9a8;
-  --v2-alert: #f5be74;
+  --v2-ink: #f8f7f5;
+  --v2-secondary: #a8a29e;
+  --v2-muted: #7c7672;
+  --v2-surface: #191a1feb;
+  --v2-shell: #101114;
+  --v2-glow: #fb923c26;
+  --v2-line: #ffffff1a;
+  --v2-accent: #fb923c;
+  --v2-on-accent: #1c0c04;
+  --v2-popover: #202228;
+  --v2-shadow: #0000005c;
+  --v2-break: #34d399;
+  --v2-idle: #a1a1aa;
+  --v2-alert: #fbbf24;
 }
 
-/* 语义别名：组件与样式共用同一组值 */
+:root[data-theme-id="forest"][data-color-mode="dark"] {
+  --v2-ink: #effaf5;
+  --v2-secondary: #95b0a5;
+  --v2-muted: #6a857b;
+  --v2-surface: #131e1beb;
+  --v2-shell: #0b1210;
+  --v2-glow: #34d39926;
+  --v2-line: #e2f5ec1a;
+  --v2-accent: #34d399;
+  --v2-on-accent: #051c14;
+  --v2-popover: #182622;
+  --v2-shadow: #0000005c;
+  --v2-break: #2dd4bf;
+  --v2-idle: #94a9a1;
+  --v2-alert: #fbbf24;
+}
+
+:root[data-theme-id="lavender"][data-color-mode="dark"] {
+  --v2-ink: #f5f3ff;
+  --v2-secondary: #a8a0c4;
+  --v2-muted: #7c7498;
+  --v2-surface: #181625eb;
+  --v2-shell: #0f0e17;
+  --v2-glow: #a78bfa28;
+  --v2-line: #ede9fe1a;
+  --v2-accent: #a78bfa;
+  --v2-on-accent: #160c2b;
+  --v2-popover: #1f1c30;
+  --v2-shadow: #0000005c;
+  --v2-break: #34d399;
+  --v2-idle: #9e96b8;
+  --v2-alert: #fbbf24;
+}
+
+:root[data-theme-id="cyber"][data-color-mode="dark"] {
+  --v2-ink: #fff1f5;
+  --v2-secondary: #ba9cab;
+  --v2-muted: #8c6f7e;
+  --v2-surface: #1c151beb;
+  --v2-shell: #120d12;
+  --v2-glow: #fb718528;
+  --v2-line: #ffe4e81a;
+  --v2-accent: #fb7185;
+  --v2-on-accent: #25060d;
+  --v2-popover: #241b23;
+  --v2-shadow: #0000005c;
+  --v2-break: #34d399;
+  --v2-idle: #ad94a2;
+  --v2-alert: #fbbf24;
+}
+
+:root[data-theme-id="classic"][data-color-mode="dark"] {
+  --v2-ink: #fef2f2;
+  --v2-secondary: #b5a3a3;
+  --v2-muted: #887676;
+  --v2-surface: #1c1718eb;
+  --v2-shell: #120f10;
+  --v2-glow: #f8717126;
+  --v2-line: #ffffff1a;
+  --v2-accent: #f87171;
+  --v2-on-accent: #240808;
+  --v2-popover: #241d1f;
+  --v2-shadow: #0000005c;
+  --v2-break: #34d399;
+  --v2-idle: #94a3b8;
+  --v2-alert: #fbbf24;
+}
+
+/* ==================== 语义别名（平面轻玻璃语言） ==================== */
+
 :root,
 :root[data-theme-id] {
   --ui-ink: var(--v2-ink);
@@ -254,24 +298,24 @@
   --ui-muted: var(--v2-muted);
   --ui-disabled: var(--v2-muted);
   --ui-line: var(--v2-line);
-  --ui-line-medium: color-mix(in srgb, var(--v2-ink) 20%, transparent);
-  --ui-line-strong: color-mix(in srgb, var(--v2-ink) 35%, transparent);
+  --ui-line-medium: color-mix(in srgb, var(--v2-ink) 16%, transparent);
+  --ui-line-strong: color-mix(in srgb, var(--v2-ink) 28%, transparent);
   --ui-surface: var(--v2-surface);
-  --ui-hover: color-mix(in srgb, var(--v2-accent) 8%, transparent);
-  --ui-pressed: color-mix(in srgb, var(--v2-accent) 15%, transparent);
-  /* 凹槽/输入底保留微弱主题色，避免中性灰把玻璃拉浊 */
-  --ui-well: color-mix(in srgb, var(--v2-accent) 7%, transparent);
+  --ui-hover: color-mix(in srgb, var(--v2-ink) 5%, transparent);
+  --ui-pressed: color-mix(in srgb, var(--v2-accent) 12%, transparent);
+  /* 平面轻托底：不再挖深凹槽 */
+  --ui-well: color-mix(in srgb, var(--v2-ink) 3.5%, transparent);
   --ui-accent-ink: var(--v2-accent);
   --ui-accent-solid: var(--v2-accent);
   --ui-popover: var(--v2-popover);
   --ui-shadow-soft: var(--v2-shadow);
   --ui-shadow-deep: var(--v2-shadow);
-  --ui-success: #4f805d;
-  --ui-danger: #b84237;
+  --ui-success: #059669;
+  --ui-danger: #dc2626;
 
-  --v2-accent-soft: color-mix(in srgb, var(--v2-accent) 12%, transparent);
+  --v2-accent-soft: color-mix(in srgb, var(--v2-accent) 11%, transparent);
   --v2-elevated: var(--v2-surface);
-  --v2-specular: rgba(255, 255, 255, 0.24);
+  --v2-specular: rgba(255, 255, 255, 0.72);
 
   --lf-ink: var(--v2-ink);
   --lf-secondary: var(--v2-secondary);
@@ -293,14 +337,14 @@
 
   --panel-text: var(--v2-ink);
   --panel-shell-bg: var(--v2-shell);
-  --panel-shell-border: color-mix(in srgb, var(--v2-ink) 16%, color-mix(in srgb, #ffffff 55%, transparent));
+  --panel-shell-border: color-mix(in srgb, var(--v2-ink) 12%, color-mix(in srgb, #ffffff 68%, transparent));
   --panel-shell-edge:
-    inset 0 1px 0 rgba(255, 255, 255, 0.28),
-    inset 0 -1px 0 var(--v2-shadow);
+    inset 0 1px 0 rgba(255, 255, 255, 0.76),
+    inset 0 -1px 0 color-mix(in srgb, var(--v2-ink) 6%, transparent);
+  /* 极净顶边玻璃光晕：不把整张面板染脏 */
   --panel-sheen-bg:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.12), rgba(255, 255, 255, 0) 26%),
-    radial-gradient(circle at 50% 0, color-mix(in srgb, var(--v2-glow) 60%, transparent), transparent 56%);
-  --panel-vignette-bg: linear-gradient(180deg, transparent, rgba(0, 0, 0, 0.08));
+    linear-gradient(180deg, rgba(255, 255, 255, 0.42) 0%, rgba(255, 255, 255, 0) 14%);
+  --panel-vignette-bg: none;
 
   --capsule-text: var(--v2-ink);
   --capsule-text-dim: var(--v2-secondary);
@@ -325,63 +369,63 @@
   --space-heading: 12px;
   --space-control: 8px;
 
-  /* 玻璃外壳之下的像素风填充语义（无平滑高光渐变，统一 2px/3px 像素点阵与阶梯明暗） */
+  /* 轻像素点缀 + 平面浮层滑块投影（彻底去凹槽） */
   --pixel-dither: repeating-conic-gradient(
-    color-mix(in srgb, var(--v2-on-accent) 12%, transparent) 0% 25%,
+    color-mix(in srgb, var(--v2-on-accent) 9%, transparent) 0% 25%,
     transparent 0% 50%
   ) 0 0 / 4px 4px;
   --pixel-dither-coarse: repeating-conic-gradient(
-    color-mix(in srgb, var(--v2-on-accent) 15%, transparent) 0% 25%,
+    color-mix(in srgb, var(--v2-on-accent) 12%, transparent) 0% 25%,
     transparent 0% 50%
   ) 0 0 / 6px 6px;
   --pixel-bevel:
-    inset 0 2px 0 color-mix(in srgb, #fff 24%, transparent),
-    inset 2px 0 0 color-mix(in srgb, #fff 12%, transparent),
-    inset 0 -3px 0 color-mix(in srgb, #000 22%, transparent),
-    inset -2px 0 0 color-mix(in srgb, #000 14%, transparent);
+    inset 0 1px 0 color-mix(in srgb, #fff 28%, transparent),
+    inset 0 -2px 0 color-mix(in srgb, #000 16%, transparent);
   --pixel-bevel-sm:
-    inset 0 1px 0 color-mix(in srgb, #fff 22%, transparent),
-    inset 0 -2px 0 color-mix(in srgb, #000 22%, transparent);
+    inset 0 1px 0 color-mix(in srgb, #fff 24%, transparent),
+    inset 0 -1px 0 color-mix(in srgb, #000 14%, transparent);
   --pixel-bevel-pressed:
-    inset 0 2px 0 color-mix(in srgb, #000 22%, transparent),
-    inset 0 -1px 0 color-mix(in srgb, #fff 16%, transparent);
+    inset 0 1px 0 color-mix(in srgb, #000 16%, transparent);
   --pixel-keycap:
-    inset 0 1px 0 var(--v2-specular),
-    inset 0 -2px 0 color-mix(in srgb, var(--v2-ink) 14%, transparent);
+    0 1px 3px var(--v2-shadow),
+    inset 0 1px 0 var(--v2-specular);
   --pixel-keycap-pressed:
-    inset 0 2px 0 color-mix(in srgb, var(--v2-ink) 16%, transparent),
-    inset 0 -1px 0 var(--v2-specular);
-  --pixel-dot-grid:
-    radial-gradient(circle, color-mix(in srgb, var(--v2-ink) 10%, transparent) 1px, transparent 1px) 0 0 / 8px 8px;
-  --pixel-lcd-well:
-    inset 0 1px 2px color-mix(in srgb, var(--v2-ink) 10%, transparent),
-    inset 0 -1px 0 var(--v2-specular);
+    inset 0 1px 2px color-mix(in srgb, var(--v2-ink) 10%, transparent);
+  --pixel-dot-grid: none;
+  --pixel-lcd-well: none;
+  --floating-pill-shadow:
+    0 2px 8px -2px var(--v2-shadow),
+    0 1px 2px color-mix(in srgb, var(--v2-ink) 6%, transparent),
+    inset 0 1px 0 var(--v2-specular);
 }
 
 :root[data-color-mode="dark"],
 :root[data-color-mode="dark"][data-theme-id] {
-  --v2-specular: rgba(255, 255, 255, 0.08);
-  --ui-well: color-mix(in srgb, #000000 28%, color-mix(in srgb, var(--v2-accent) 6%, transparent));
-  --ui-hover: color-mix(in srgb, var(--v2-accent) 13%, transparent);
-  --ui-pressed: color-mix(in srgb, var(--v2-accent) 20%, transparent);
+  --v2-specular: rgba(255, 255, 255, 0.14);
+  --ui-well: rgba(255, 255, 255, 0.045);
+  --ui-hover: rgba(255, 255, 255, 0.07);
+  --ui-pressed: color-mix(in srgb, var(--v2-accent) 18%, transparent);
   --v2-accent-soft: color-mix(in srgb, var(--v2-accent) 16%, transparent);
-  --panel-shell-border: color-mix(in srgb, var(--v2-line) 85%, color-mix(in srgb, #ffffff 9%, transparent));
+  --panel-shell-border: color-mix(in srgb, #ffffff 12%, transparent);
   --panel-shell-edge:
-    inset 0 1px 0 rgba(255, 255, 255, 0.09),
-    inset 0 -1px 0 rgba(0, 0, 0, 0.55);
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.42);
   --panel-sheen-bg:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.05), rgba(255, 255, 255, 0) 24%),
-    radial-gradient(circle at 50% 0, color-mix(in srgb, var(--v2-glow) 55%, transparent), transparent 52%);
-  --panel-vignette-bg: linear-gradient(180deg, transparent, rgba(0, 0, 0, 0.22));
+    linear-gradient(180deg, rgba(255, 255, 255, 0.06) 0%, rgba(255, 255, 255, 0) 14%);
+  --panel-vignette-bg: none;
   --pixel-dither: repeating-conic-gradient(
-    color-mix(in srgb, var(--v2-on-accent) 10%, transparent) 0% 25%,
+    color-mix(in srgb, var(--v2-on-accent) 8%, transparent) 0% 25%,
     transparent 0% 50%
   ) 0 0 / 4px 4px;
   --pixel-dither-coarse: repeating-conic-gradient(
-    color-mix(in srgb, var(--v2-on-accent) 13%, transparent) 0% 25%,
+    color-mix(in srgb, var(--v2-on-accent) 10%, transparent) 0% 25%,
     transparent 0% 50%
   ) 0 0 / 6px 6px;
-  --pixel-lcd-well:
-    inset 0 1px 3px rgba(0, 0, 0, 0.45),
-    inset 0 -1px 0 rgba(255, 255, 255, 0.06);
+  --pixel-keycap:
+    0 1px 3px rgba(0, 0, 0, 0.35),
+    inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  --pixel-lcd-well: none;
+  --floating-pill-shadow:
+    0 2px 10px -2px rgba(0, 0, 0, 0.45),
+    inset 0 1px 0 rgba(255, 255, 255, 0.12);
 }
