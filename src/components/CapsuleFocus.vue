@@ -12,7 +12,10 @@ const { selectedCompanion, activeReaction } = useCompanion()
 
 installCompanionReactionListener()
 
-const props = defineProps<{ radioPlaying?: boolean }>()
+const props = defineProps<{
+  radioPlaying?: boolean
+  unreadCount?: number
+}>()
 
 const activeTask = computed(() =>
   tasks.value.find(t => t.id === activeTaskId.value),
@@ -118,6 +121,11 @@ const pixelTime = computed(() => layoutPixelText(displayTime.value, PIXEL_3X5, p
         <span class="wave-bar" />
         <span class="wave-bar" />
       </div>
+      <span
+        v-if="(props.unreadCount ?? 0) > 0"
+        class="focus-unread-pip"
+        :aria-label="`${props.unreadCount} 条未读消息`"
+      />
     </div>
   </div>
 </template>
@@ -202,6 +210,14 @@ const pixelTime = computed(() => layoutPixelText(displayTime.value, PIXEL_3X5, p
   color: var(--capsule-muted);
   flex-shrink: 0;
   image-rendering: pixelated;
+}
+
+.focus-unread-pip {
+  width: calc(5px * var(--island-scale, 1));
+  height: calc(5px * var(--island-scale, 1));
+  border-radius: 1px;
+  background: var(--v2-accent);
+  flex-shrink: 0;
 }
 
 .wave-bars {

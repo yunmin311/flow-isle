@@ -243,7 +243,7 @@ const unlockedBackgrounds = ref<string[]>([])
 const spentBackgroundPoints = ref<number>(0)
 const selectedBackgrounds = ref<Record<string, string>>({})
 const loaded = ref(false)
-const statsSection = ref<'stats' | 'companions'>('stats')
+const statsSection = ref<'stats' | 'counters' | 'companions'>('stats')
 
 let loadingPromise: Promise<void> | undefined
 let pendingSave = Promise.resolve()

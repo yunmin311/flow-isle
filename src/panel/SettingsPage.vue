@@ -42,7 +42,8 @@ watch(settingsTab, (next, prev) => {
 
 const emit = defineEmits<{ back: [] }>()
 
-const { settings, resetSettings } = useSettings()
+const { settings, resolvedColorMode, resetSettings } = useSettings()
+const isDarkPreview = computed(() => resolvedColorMode.value === 'dark')
 const { records } = useNotifications()
 
 // 系统通知镜像：来源屏蔽（最近来源 + 已屏蔽来源合并展示，确保可撤销）
@@ -300,9 +301,9 @@ const displayModeOptions: Array<{ id: IslandDisplayMode; label: string; hint: st
 ]
 
 const glassOptions: Array<{ id: PanelGlass; label: string; hint: string }> = [
-  { id: 'frost', label: '微雾凝霜', hint: '干净丝绒雾面，柔和漫反射、通透不偏色' },
-  { id: 'bright', label: '清透琉璃', hint: '高净度清玻璃，顶边细高光、与桌面自然融合' },
-  { id: 'acrylic', label: '静谧哑光', hint: '高不透明陶瓷/曜石质感，密集文字下最聚焦' },
+  { id: 'frost', label: '微雾凝霜', hint: '温润丝绒雾面，柔和漫反射与低眩光层次，默认最耐看' },
+  { id: 'bright', label: '清透琉璃', hint: '更高透光与轻折光边缘，轻盈通透融入桌面壁纸' },
+  { id: 'acrylic', label: '静谧哑光', hint: '高不透明素瓷/矿石质感，零眩光，密集文字桌面最稳' },
 ]
 
 const activeGlassHint = computed(
@@ -439,10 +440,13 @@ onUnmounted(() => {
   <div ref="settingsRoot" class="settings-page" :class="{ 'blurred': showAbout }">
     <div class="settings-header">
       <BackButton @click="goBack" />
-      <button class="about-btn" @click="showAbout = true">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
-          <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-6h2v6zm0-8h-2V7h2v2z"/>
+      <button type="button" class="about-btn" title="关于 FlowIsle 与更新日志" @click="showAbout = true">
+        <svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="10" cy="10" r="7" fill="currentColor" fill-opacity="0.12" />
+          <path d="M10 9.25v4.25" />
+          <circle cx="10" cy="6.5" r="0.85" fill="currentColor" stroke="none" />
         </svg>
+        <span>v3.0.0 · 关于</span>
       </button>
     </div>
 
@@ -852,10 +856,22 @@ onUnmounted(() => {
           :class="{ active: settings.activeThemeId === theme.id }"
           @click="settings.activeThemeId = theme.id; triggerPixelBurstFromEvent($event, 'accent', 7)"
         >
-          <div class="theme-preview" aria-hidden="true">
-            <span class="preview-pill" :style="{ background: theme.focusColor }"></span>
-            <span class="preview-block" :style="{ background: theme.breakColor }"></span>
-            <span class="preview-bar" :style="{ background: theme.idleColor }"></span>
+          <div
+            class="theme-preview"
+            aria-hidden="true"
+            :style="{
+              background: isDarkPreview ? theme.darkShell : theme.lightShell,
+            }"
+          >
+            <span
+              class="preview-card"
+              :style="{
+                background: isDarkPreview ? theme.darkSurface : theme.lightSurface,
+              }"
+            >
+              <span class="preview-pill" :style="{ background: isDarkPreview ? theme.darkFocusColor : theme.focusColor }"></span>
+              <span class="preview-block" :style="{ background: isDarkPreview ? theme.darkBreakColor : theme.breakColor }"></span>
+            </span>
           </div>
           <span class="theme-name">{{ theme.name }}</span>
           <span v-if="settings.activeThemeId === theme.id" class="theme-check">✓</span>
@@ -873,10 +889,12 @@ onUnmounted(() => {
 @reference "../styles.css";
 
 .settings-page {
-  flex: 1;
+  flex: 1 1 0;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   overflow-y: auto;
+  overscroll-behavior: contain;
   color: var(--v2-ink);
 }
 
@@ -910,24 +928,32 @@ onUnmounted(() => {
 }
 
 .about-btn {
-  width: 28px;
   height: 28px;
-  border-radius: 6px;
-  background: transparent;
-  border: none;
-  color: var(--v2-muted);
+  padding: 0 9px;
+  border-radius: 8px;
+  background: var(--ui-well);
+  border: 1px solid var(--v2-line-soft);
+  color: var(--v2-secondary);
   cursor: pointer;
-  display: flex;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
-  transition: all 0.2s;
+  gap: 5px;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 550;
+  font-variant-numeric: tabular-nums;
+  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
 }
 
 .about-btn:hover {
-  color: var(--focus-color);
+  background: var(--v2-accent-soft);
+  border-color: color-mix(in srgb, var(--v2-accent) 32%, transparent);
+  color: var(--v2-accent);
 }
 
 .settings-section {
+  flex-shrink: 0;
   padding: 14px 14px 16px;
   border-bottom: 1px solid var(--v2-line);
 }
@@ -1183,7 +1209,7 @@ onUnmounted(() => {
   flex-shrink: 0;
   border: none;
   background: transparent;
-  color: color-mix(in srgb, var(--focus-color) 70%, #fff);
+  color: var(--v2-accent);
   font-size: 11px;
   font-family: inherit;
   padding: 2px 5px;
@@ -1450,9 +1476,9 @@ onUnmounted(() => {
 }
 
 .update-btn.danger:hover:not(:disabled) {
-  background: rgba(248, 113, 113, 0.14);
-  border-color: rgba(248, 113, 113, 0.4);
-  color: #fca5a5;
+  background: color-mix(in srgb, var(--v2-danger) 14%, transparent);
+  border-color: color-mix(in srgb, var(--v2-danger) 38%, transparent);
+  color: var(--v2-danger);
 }
 
 .update-btn:disabled {
@@ -1555,7 +1581,7 @@ onUnmounted(() => {
     repeating-linear-gradient(
       90deg,
       transparent 0 10px,
-      var(--v2-shell) 10px 13px
+      var(--v2-surface) 10px 13px
     ),
     linear-gradient(
       90deg,
@@ -1741,11 +1767,11 @@ onUnmounted(() => {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 5px;
-  padding: 7px 4px;
+  gap: 6px;
+  padding: 8px 6px;
   border-radius: 10px;
-  border: 1px solid var(--v2-line);
-  background: color-mix(in srgb, var(--v2-surface) 60%, transparent);
+  border: 1px solid var(--v2-line-soft);
+  background: var(--ui-well);
   cursor: pointer;
   transition: border-color 160ms ease, background-color 160ms ease, box-shadow 160ms ease;
   text-align: center;
@@ -1753,47 +1779,52 @@ onUnmounted(() => {
 
 .theme-card:hover {
   background: var(--v2-surface);
-  border-color: color-mix(in srgb, var(--v2-ink) 24%, var(--v2-line));
+  border-color: var(--v2-line);
 }
 
 .theme-card.active {
   background: var(--v2-surface);
-  border-color: var(--v2-accent);
+  border-color: color-mix(in srgb, var(--v2-accent) 68%, transparent);
   box-shadow:
     var(--floating-pill-shadow),
-    0 0 0 1px color-mix(in srgb, var(--v2-accent) 22%, transparent);
+    0 0 0 1px color-mix(in srgb, var(--v2-accent) 18%, transparent);
 }
 
 .theme-preview {
   display: flex;
   align-items: center;
-  gap: 3px;
-  padding: 4px 6px;
-  border-radius: 6px;
-  background: var(--v2-surface);
-  border: 1px solid var(--v2-line);
-  box-shadow: none;
+  justify-content: center;
+  width: 100%;
+  height: 28px;
+  padding: 4px;
+  border-radius: 7px;
+  border: 1px solid var(--v2-line-soft);
+  box-shadow: inset 0 1px 0 var(--v2-specular);
+}
+
+.preview-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 5px;
+  width: 100%;
+  height: 100%;
+  padding: 0 6px;
+  border-radius: 4px;
+  border: 1px solid var(--v2-line-soft);
 }
 
 .preview-pill {
-  width: 14px;
-  height: 8px;
+  flex: 1;
+  height: 7px;
   border-radius: 2px;
-  box-shadow: var(--pixel-bevel-sm);
 }
 
 .preview-block {
-  width: 8px;
-  height: 8px;
+  width: 7px;
+  height: 7px;
   border-radius: 2px;
-  box-shadow: var(--pixel-bevel-sm);
-}
-
-.preview-bar {
-  width: 8px;
-  height: 4px;
-  border-radius: 1px;
-  opacity: 0.78;
+  flex-shrink: 0;
 }
 
 .theme-name {

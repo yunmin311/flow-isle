@@ -860,7 +860,9 @@ onBeforeUnmount(() => {
             'is-running': activeTaskId === task.id,
             'is-completed': task.completed,
             'is-selected': activeTab === 'completed' && selectedIds.has(task.id),
+            'has-group': Boolean(task.groupId),
           }"
+          :style="task.groupId ? { '--card-stripe': getCategoryColor(groups.find(g => g.id === task.groupId)?.color ?? 'yellow').icon } : undefined"
           @contextmenu="onContextMenu($event, task)"
           @click="activeTab === 'completed' && selectionMode ? toggleOneSelected(task.id) : null"
         >
@@ -929,14 +931,24 @@ onBeforeUnmount(() => {
           </div>
 
           <!-- Row 2: meta badges -->
-          <div v-if="task.repeat === 'daily' || task.dueDate || task.pomodoroCount > 0 || task.groupId" class="task-meta-row">
+          <div v-if="task.repeat === 'daily' || task.dueDate || task.pomodoroCount > 0 || task.groupId || task.subtasks.length > 0" class="task-meta-row">
             <span v-if="task.repeat === 'daily'" class="task-repeat-badge">
               <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
                 <path d="M17 2l4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="M7 22l-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/>
               </svg>
               {{ formatRepeatLabel(task) }}
             </span>
+            <span
+              v-if="task.repeat === 'daily' && (task.completionDates?.length ?? 0) > 0"
+              class="task-tally-badge"
+              title="累计打卡次数"
+            >
+              累计 {{ task.completionDates?.length ?? 0 }} 次
+            </span>
             <span v-if="task.pomodoroCount > 0" class="task-pomodoro" title="专注次数"><span class="pomo-dot" aria-hidden="true"></span><span>{{ task.pomodoroCount }}</span></span>
+            <span v-if="task.subtasks.length > 0" class="task-sub-badge" title="子任务进度">
+              {{ task.subtasks.filter(s => s.completed).length }}/{{ task.subtasks.length }} 子项
+            </span>
             <span v-if="task.dueDate && task.repeat !== 'daily'" class="task-date">
               {{ formatShortDate(task.dueDate) }}
             </span>
@@ -1083,8 +1095,7 @@ onBeforeUnmount(() => {
 .todo-page {
   display: flex;
   flex-direction: column;
-  flex: 1;
-  height: 100%;
+  flex: 1 1 0;
   min-height: 0;
   width: 100%;
   overflow: hidden;
@@ -1331,17 +1342,17 @@ onBeforeUnmount(() => {
 .tab-item {
   display: flex;
   align-items: center;
-  gap: 4px;
-  padding: 5px 10px;
-  border-radius: 7px;
-  background: var(--v2-surface);
-  border: 1px solid var(--v2-line);
-  box-shadow: var(--pixel-keycap);
+  gap: 5px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  background: var(--ui-well);
+  border: 1px solid var(--v2-line-soft);
+  box-shadow: none;
   color: var(--v2-secondary);
   font-size: 11.5px;
   font-weight: 500;
   cursor: pointer;
-  transition: background-color 180ms ease, border-color 180ms ease, color 180ms ease, transform 140ms ease, box-shadow 140ms ease;
+  transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease;
   font-family: inherit;
   white-space: nowrap;
   flex-shrink: 0;
@@ -1349,22 +1360,20 @@ onBeforeUnmount(() => {
 
 .tab-item:hover {
   background: var(--ui-hover);
-  border-color: color-mix(in srgb, var(--v2-accent) 32%, var(--v2-line));
+  border-color: var(--v2-line);
   color: var(--v2-ink);
 }
 
 .tab-item:active {
   transform: translate3d(0, 1px, 0);
-  box-shadow: var(--pixel-keycap-pressed);
 }
 
 .tab-item.active {
   background-color: var(--v2-accent);
-  background-image: var(--pixel-dither);
-  border-color: color-mix(in srgb, #000 18%, var(--v2-accent));
-  box-shadow: var(--pixel-bevel-sm);
+  border-color: transparent;
+  box-shadow: var(--floating-pill-shadow);
   color: var(--v2-on-accent);
-  font-weight: 600;
+  font-weight: 620;
 }
 
 .tab-label {
@@ -1430,9 +1439,10 @@ onBeforeUnmount(() => {
 
 /* Task list */
 .task-list {
-  flex: 1;
+  flex: 1 1 0;
   min-height: 0;
   overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 6px 12px 16px;
   display: flex;
   flex-direction: column;
@@ -1737,13 +1747,13 @@ onBeforeUnmount(() => {
 }
 
 .done-btn {
-  color: #3a9e6e;
+  color: var(--v2-break);
 }
 
 .done-btn:hover {
-  background: rgba(58, 158, 110, 0.15);
-  border-color: rgba(58, 158, 110, 0.3);
-  color: #4ade80;
+  background: color-mix(in srgb, var(--v2-break) 14%, transparent);
+  border-color: color-mix(in srgb, var(--v2-break) 32%, transparent);
+  color: var(--v2-break);
 }
 
 .stop-btn {
@@ -1751,9 +1761,9 @@ onBeforeUnmount(() => {
 }
 
 .stop-btn:hover {
-  background: rgba(248, 113, 113, 0.15);
-  border-color: rgba(248, 113, 113, 0.3);
-  color: #f87171;
+  background: color-mix(in srgb, var(--v2-danger) 14%, transparent);
+  border-color: color-mix(in srgb, var(--v2-danger) 32%, transparent);
+  color: var(--v2-danger);
 }
 
 /* Subtask toggle button (next to play button) */

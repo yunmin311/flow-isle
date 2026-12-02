@@ -10,6 +10,12 @@ export interface ThemePreset {
   breakColor: string
   idleColor: string
   alertColor: string
+  lightShell: string
+  lightSurface: string
+  darkShell: string
+  darkSurface: string
+  darkFocusColor: string
+  darkBreakColor: string
 }
 
 export type ColorMode = 'dark' | 'light' | 'system'
@@ -68,12 +74,90 @@ export interface Settings {
 }
 
 export const presetThemes: ThemePreset[] = [
-  { id: 'mono', name: '极简黑白', focusColor: '#18181b', breakColor: '#059669', idleColor: '#6b7280', alertColor: '#d97706' },
-  { id: 'ocean', name: '晴空瓷蓝', focusColor: '#2563eb', breakColor: '#059669', idleColor: '#5b6d82', alertColor: '#d97706' },
-  { id: 'liquid', name: '柑橘日光', focusColor: '#ea580c', breakColor: '#059669', idleColor: '#6b645e', alertColor: '#d97706' },
-  { id: 'forest', name: '琉璃薄荷', focusColor: '#059669', breakColor: '#0d9488', idleColor: '#5c756c', alertColor: '#d97706' },
-  { id: 'lavender', name: '极光鸢尾', focusColor: '#7c3aed', breakColor: '#059669', idleColor: '#6b6482', alertColor: '#d97706' },
-  { id: 'cyber', name: '樱桃绯红', focusColor: '#e11d48', breakColor: '#059669', idleColor: '#78626e', alertColor: '#d97706' },
+  {
+    id: 'mono',
+    name: '静墨雾灰',
+    focusColor: '#2f3642',
+    breakColor: '#4d7b6a',
+    idleColor: '#727b8a',
+    alertColor: '#b28244',
+    lightShell: '#eaedf1',
+    lightSurface: '#f6f7f9',
+    darkShell: '#16181d',
+    darkSurface: '#20232b',
+    darkFocusColor: '#cfd5df',
+    darkBreakColor: '#73a895',
+  },
+  {
+    id: 'ocean',
+    name: '北欧海雾',
+    focusColor: '#396a88',
+    breakColor: '#4a7e70',
+    idleColor: '#688090',
+    alertColor: '#b58347',
+    lightShell: '#e3ebf0',
+    lightSurface: '#f3f7fa',
+    darkShell: '#141c23',
+    darkSurface: '#1d2833',
+    darkFocusColor: '#77a9c6',
+    darkBreakColor: '#72ad9d',
+  },
+  {
+    id: 'liquid',
+    name: '暖砂陶韵',
+    focusColor: '#a35b3e',
+    breakColor: '#567d62',
+    idleColor: '#847466',
+    alertColor: '#b5803d',
+    lightShell: '#ede7de',
+    lightSurface: '#f9f6f0',
+    darkShell: '#1c1815',
+    darkSurface: '#27221e',
+    darkFocusColor: '#cf8e6d',
+    darkBreakColor: '#80ad8c',
+  },
+  {
+    id: 'forest',
+    name: '松雾青瓷',
+    focusColor: '#3d6f5a',
+    breakColor: '#497e73',
+    idleColor: '#6b8176',
+    alertColor: '#b38447',
+    lightShell: '#e4ece7',
+    lightSurface: '#f4f8f5',
+    darkShell: '#141c18',
+    darkSurface: '#1d2822',
+    darkFocusColor: '#7ab298',
+    darkBreakColor: '#7ab3a8',
+  },
+  {
+    id: 'lavender',
+    name: '暮雾紫丁',
+    focusColor: '#685591',
+    breakColor: '#527d71',
+    idleColor: '#776f8d',
+    alertColor: '#b5834b',
+    lightShell: '#e9e6f0',
+    lightSurface: '#f6f4fa',
+    darkShell: '#181620',
+    darkSurface: '#23202f',
+    darkFocusColor: '#a695ce',
+    darkBreakColor: '#79ad9d',
+  },
+  {
+    id: 'cyber',
+    name: '烟霞玫瑰',
+    focusColor: '#9b5066',
+    breakColor: '#537e6d',
+    idleColor: '#846f78',
+    alertColor: '#b68148',
+    lightShell: '#eee7e9',
+    lightSurface: '#f9f5f6',
+    darkShell: '#1c1619',
+    darkSurface: '#281f24',
+    darkFocusColor: '#cb899b',
+    darkBreakColor: '#7cae9b',
+  },
 ]
 
 const SETTINGS_FILE = 'focus-island/settings.json'
@@ -193,7 +277,10 @@ export function isSystemNotificationSourceBlocked(app: string, aumid: string): b
   return muted.some(matches)
 }
 
+const resolvedColorModeRef = ref<'dark' | 'light'>(resolveColorMode('system'))
+
 function onSystemSchemeChange() {
+  resolvedColorModeRef.value = resolveColorMode(settings.value.colorMode)
   if (settings.value.colorMode === 'system') applyThemeToDOM()
 }
 
@@ -225,37 +312,57 @@ function hexToRgb(value: string): [number, number, number] {
 function applyThemeToDOM() {
   const theme = presetThemes.find(t => t.id === settings.value.activeThemeId)
     ?? (settings.value.activeThemeId === 'classic'
-      ? { id: 'classic', name: '经典朱红', focusColor: '#dc2626', breakColor: '#059669', idleColor: '#64748b', alertColor: '#d97706' }
-      : presetThemes[1])
+      ? {
+          id: 'classic',
+          name: '赤陶朱红',
+          focusColor: '#9e4e40',
+          breakColor: '#557d62',
+          idleColor: '#7b7370',
+          alertColor: '#b58140',
+          lightShell: '#eee9e4',
+          lightSurface: '#f9f6f3',
+          darkShell: '#1c1716',
+          darkSurface: '#28211f',
+          darkFocusColor: '#cc8577',
+          darkBreakColor: '#7dad8c',
+        }
+      : presetThemes[2])
   const root = document.documentElement
   const resolvedColorMode = resolveColorMode(settings.value.colorMode)
+  resolvedColorModeRef.value = resolvedColorMode
+  const glass = normalizePanelGlass(settings.value.panelGlass)
   root.dataset.colorMode = resolvedColorMode
   root.dataset.themeId = theme.id
+  root.dataset.panelGlass = glass
   root.style.setProperty('--island-scale', String(settings.value.islandScale))
 
-  // 单层纯静玻璃：基底保持高净度中性瓷白/深曜石黑，不再把整张窗口染成有色塑料膜
+  // 整体矿石玻璃基底：严格尊重每套主题的低眩光雾底色相，不再强行漂白或罩有色塑料膜
   const computed = getComputedStyle(root)
   const shell = hexToRgb(computed.getPropertyValue('--v2-shell'))
   const panelOpacity = Math.min(1, Math.max(0.4, settings.value.panelOpacity))
   const opacityProgress = (panelOpacity - 0.4) / 0.6
   const islandProgress = (Math.min(1, Math.max(0.4, settings.value.islandOpacity)) - 0.4) / 0.6
-  const islandAlpha = 0.84 + 0.16 * islandProgress
-  const glass = settings.value.panelGlass
   const dark = resolvedColorMode === 'dark'
 
-  // 三档材质清晰拉开质感层次，同时在密集文字/IDE 之上保持极佳可读性
+  // 三档玻璃明显拉开层次：琉璃最通透、凝霜平衡柔雾、哑光近实心素瓷/矿石
   const panelAlpha = glass === 'bright'
-    ? 0.78 + 0.18 * Math.pow(opacityProgress, 0.78)
+    ? 0.64 + 0.25 * Math.pow(opacityProgress, 0.85)
     : glass === 'frost'
-      ? 0.87 + 0.11 * Math.pow(opacityProgress, 0.82)
+      ? 0.78 + 0.17 * Math.pow(opacityProgress, 0.82)
       : 0.94 + 0.06 * Math.pow(opacityProgress, 0.85)
 
-  // 仅在 bright 模式轻微提亮表层空气感，彻底停止混入高比例主题色块
+  const islandAlpha = glass === 'bright'
+    ? 0.72 + 0.22 * islandProgress
+    : glass === 'frost'
+      ? 0.82 + 0.16 * islandProgress
+      : 0.92 + 0.08 * islandProgress
+
+  // 仅在 bright 模式给极微弱的光学通透提亮（绝不过曝发白）
   const panelColor = glass === 'bright'
-    ? shell.map(channel => Math.round(channel + (dark ? 10 : (255 - channel) * 0.45)))
+    ? shell.map(channel => Math.min(255, Math.round(channel + (dark ? 6 : (255 - channel) * 0.08))))
     : shell
   root.style.setProperty('--panel-shell-bg', `rgba(${panelColor.join(', ')}, ${panelAlpha.toFixed(3)})`)
-  root.style.setProperty('--island-shell-bg', `rgba(${shell[0]}, ${shell[1]}, ${shell[2]}, ${islandAlpha.toFixed(3)})`)
+  root.style.setProperty('--island-shell-bg', `rgba(${panelColor.join(', ')}, ${islandAlpha.toFixed(3)})`)
 }
 
 async function load() {
@@ -332,6 +439,7 @@ function applyExternalSettings(newSettings: Settings) {
     ...newSettings,
     emailAccounts: migrateEmailAccounts(newSettings),
     colorMode: normalizeColorMode(newSettings.colorMode),
+    panelGlass: normalizePanelGlass(newSettings.panelGlass),
   }
   if (loaded.value && JSON.stringify(settings.value) === JSON.stringify(merged)) {
     return
@@ -350,5 +458,5 @@ export function useSettings() {
     applyThemeToDOM()
   }
 
-  return { settings, settingsReady: loaded, activeTheme, applyThemeToDOM, applyExternalSettings, resetSettings }
+  return { settings, settingsReady: loaded, activeTheme, resolvedColorMode: resolvedColorModeRef, applyThemeToDOM, applyExternalSettings, resetSettings }
 }

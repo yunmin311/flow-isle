@@ -2624,6 +2624,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             screenshot_clipboard::clipboard_image_state,
+            screenshot_clipboard::copy_clipboard_text,
             screenshot_clipboard::copy_screenshot_image,
             screenshot_clipboard::start_clipboard_watch,
             set_click_through,

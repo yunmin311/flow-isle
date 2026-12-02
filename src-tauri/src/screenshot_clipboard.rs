@@ -9,6 +9,7 @@ static CLIPBOARD_ACCESS: Mutex<()> = Mutex::new(());
 pub struct ClipboardImageState {
     sequence: u32,
     has_image: bool,
+    has_text: bool,
 }
 
 #[tauri::command]
@@ -32,13 +33,28 @@ fn clipboard_image_state_unlocked() -> ClipboardImageState {
             .iter()
             .any(|format| IsClipboardFormatAvailable(*format).is_ok());
         let has_png = png_fmt != 0 && IsClipboardFormatAvailable(png_fmt).is_ok();
+        // CF_UNICODETEXT(13), CF_TEXT(1)
+        let has_text = [13u32, 1]
+            .iter()
+            .any(|format| IsClipboardFormatAvailable(*format).is_ok());
         ClipboardImageState {
             sequence: GetClipboardSequenceNumber(),
             has_image: has_standard || has_png,
+            has_text,
         }
     }
     #[cfg(not(target_os = "windows"))]
-    ClipboardImageState { sequence: 0, has_image: false }
+    ClipboardImageState { sequence: 0, has_image: false, has_text: false }
+}
+
+#[tauri::command]
+pub async fn copy_clipboard_text<R: Runtime>(app: AppHandle<R>, text: String) -> Result<u32, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        use tauri_plugin_clipboard_manager::ClipboardExt;
+        let _guard = CLIPBOARD_ACCESS.lock().map_err(|_| "剪贴板暂不可用")?;
+        app.clipboard().write_text(text).map_err(|_| "无法写入剪贴板，请重试")?;
+        Ok(clipboard_image_state_unlocked().sequence)
+    }).await.map_err(|_| "复制文本失败".to_string())?
 }
 
 #[tauri::command]

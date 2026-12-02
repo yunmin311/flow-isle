@@ -1,15 +1,17 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref, computed, watch, nextTick, defineAsyncComponent } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
-import { listen } from '@tauri-apps/api/event'
+import { emit, listen } from '@tauri-apps/api/event'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow'
 import { useTimerBridge } from '../composables/useTimerBridge'
 import { useSettings } from '../composables/useSettings'
 import { useNotifications } from '../composables/useNotifications'
 import { startScreenshotCollection } from '../composables/useScreenshots'
+import { startClipboardHistory } from '../composables/useClipboardHistory'
 import { useTaskReminders } from '../composables/useTaskReminders'
-import { useTasks } from '../composables/useTasks'
+import { useTasks, isTaskDoneOnDate, todayString } from '../composables/useTasks'
+import { useMemos } from '../composables/useMemos'
 import { useDailyStats } from '../composables/useDailyStats'
 import { useAchievements } from '../composables/useAchievements'
 import { useRadio } from '../composables/useRadio'
@@ -26,6 +28,7 @@ const MemoPage = defineAsyncComponent(() => import('./MemoPage.vue'))
 const StatsPage = defineAsyncComponent(() => import('./StatsPage.vue'))
 const RadioPage = defineAsyncComponent(() => import('./RadioPage.vue'))
 const NotificationsPage = defineAsyncComponent(() => import('./NotificationsPage.vue'))
+const ClipboardPage = defineAsyncComponent(() => import('./ClipboardPage.vue'))
 
 interface PanelTransitionMetrics {
   island_x: number
@@ -41,13 +44,30 @@ interface PanelTransitionMetrics {
 const { startBridge } = useTimerBridge()
 const { settings } = useSettings()
 // 面板启动即开始记录番茄通知，避免通知页未打开时漏记
-useNotifications()
+const { unreadCount } = useNotifications()
 void startScreenshotCollection()
+void startClipboardHistory()
 // 每日任务 repeatTime 到点提醒
 useTaskReminders()
 const { tasks } = useTasks()
+const { memos } = useMemos()
 const { statsSection } = useCompanion()
 const { clearError: clearRadioError } = useRadio()
+
+const pendingTodoCount = computed(() =>
+  tasks.value.filter(t => !isTaskDoneOnDate(t, todayString.value)).length,
+)
+const totalMemoCount = computed(() => memos.value.length)
+
+function emitIslandTelemetry() {
+  emit('island-telemetry-update', {
+    unreadCount: unreadCount.value,
+  }).catch(() => {})
+}
+
+watch(unreadCount, () => {
+  emitIslandTelemetry()
+})
 
 function clearDocumentSelection() {
   try {
@@ -71,7 +91,9 @@ const CLOSE_FALLBACK_BUFFER = 140
 const IS_MACOS = navigator.userAgent.toLowerCase().includes('mac')
 
 
-const currentView = ref<'tasks' | 'todo' | 'taskDetail' | 'settings' | 'memos' | 'stats' | 'radio' | 'notifications'>('tasks')
+const currentView = ref<'tasks' | 'todo' | 'taskDetail' | 'settings' | 'memos' | 'stats' | 'radio' | 'notifications' | 'clipboard'>('tasks')
+const lastWorkspaceTab = ref<'todo' | 'memos'>('todo')
+const lastPrimaryView = ref<'tasks' | 'todo' | 'memos' | 'notifications' | 'stats'>('tasks')
 const notificationFocusRequest = ref<{ recordId?: string; openSource?: boolean; destination?: 'timer'; focusMissed?: boolean }>()
 const panelContent = ref<HTMLElement | null>(null)
 let notificationRouteFocus: string | undefined
@@ -81,10 +103,11 @@ const viewOrder: Record<string, number> = {
   tasks: 0,
   todo: 1,
   taskDetail: 1,
-  memos: 2,
+  memos: 1,
+  notifications: 2,
   stats: 3,
-  radio: 4,
-  notifications: 5,
+  clipboard: 4,
+  radio: 5,
   settings: 6,
 }
 
@@ -97,9 +120,18 @@ function pulsePanelGlass(ms = 240) {
   }, ms)
 }
 
+const isUtilityView = computed(() => currentView.value === 'radio' || currentView.value === 'settings' || currentView.value === 'clipboard')
+const isWorkspaceView = computed(() => currentView.value === 'todo' || currentView.value === 'memos')
+
+const activeNavKey = computed(() => {
+  if (currentView.value === 'todo' || currentView.value === 'memos' || currentView.value === 'taskDetail') {
+    return 'workspace'
+  }
+  return currentView.value
+})
+
 const activeNavIndex = computed(() => {
-  const key = currentView.value === 'taskDetail' ? 'todo' : currentView.value
-  const idx = navItems.findIndex(item => item.key === key)
+  const idx = navItems.findIndex(item => item.key === activeNavKey.value)
   return idx >= 0 ? idx : 0
 })
 const navGliding = ref(false)
@@ -146,11 +178,23 @@ function navigateTo(nextView: typeof currentView.value) {
   const prevChild = panelContent.value?.firstElementChild as HTMLElement | null
   if (prevChild) viewScrollMemory.set(prevView, prevChild.scrollTop)
 
+  if (nextView === 'todo' || nextView === 'memos') {
+    lastWorkspaceTab.value = nextView
+  }
+  if (nextView === 'tasks' || nextView === 'todo' || nextView === 'memos' || nextView === 'notifications' || nextView === 'stats') {
+    lastPrimaryView.value = nextView
+  }
+
   const isDetailDrill = nextView === 'taskDetail' || prevView === 'taskDetail'
+  const isWorkspaceSwap = (prevView === 'todo' && nextView === 'memos') || (prevView === 'memos' && nextView === 'todo')
   const dir: 1 | -1 = isDetailDrill
     ? (nextView === 'taskDetail' ? 1 : -1)
-    : ((viewOrder[nextView] ?? 0) >= (viewOrder[prevView] ?? 0) ? 1 : -1)
-  if (!isDetailDrill) triggerNavGlide(dir)
+    : isWorkspaceSwap
+      ? (nextView === 'memos' ? 1 : -1)
+      : ((viewOrder[nextView] ?? 0) >= (viewOrder[prevView] ?? 0) ? 1 : -1)
+  if (!isDetailDrill && !isWorkspaceSwap && nextView !== 'radio' && nextView !== 'settings' && nextView !== 'clipboard') {
+    triggerNavGlide(dir)
+  }
   currentView.value = nextView
   triggerViewEnter(dir)
 
@@ -158,6 +202,32 @@ function navigateTo(nextView: typeof currentView.value) {
     const nextChild = panelContent.value?.firstElementChild as HTMLElement | null
     if (nextChild) nextChild.scrollTop = viewScrollMemory.get(nextView) ?? 0
   })
+}
+
+function navigateNav(key: (typeof navItems)[number]['key']) {
+  if (key === 'workspace') {
+    navigateTo(lastWorkspaceTab.value)
+    return
+  }
+  navigateTo(key)
+}
+
+function toggleUtilityView(view: 'radio' | 'settings' | 'clipboard') {
+  if (currentView.value === view) {
+    navigateTo(lastPrimaryView.value)
+  } else {
+    navigateTo(view)
+  }
+}
+
+function openStatsRecords() {
+  statsSection.value = 'stats'
+  navigateTo('stats')
+}
+
+function openStatsCounters() {
+  statsSection.value = 'counters'
+  navigateTo('stats')
 }
 
 function openCompanionPanel() {
@@ -185,8 +255,10 @@ const taskIdForDetail = ref<string>('')
 const todoInitialTab = ref<string | undefined>(undefined)
 const todoSearchQuery = ref('')
 const memoSearchQuery = ref('')
+const clipboardSearchQuery = ref('')
+const clipboardInitialTab = ref<'text' | 'images'>('text')
 const todoActiveTabLabel = ref('')
-const cachedPanelViews = ['TaskArea', 'TodoPage', 'SettingsPage', 'MemoPage', 'StatsPage', 'RadioPage', 'NotificationsPage']
+const cachedPanelViews = ['TaskArea', 'TodoPage', 'SettingsPage', 'MemoPage', 'StatsPage', 'RadioPage', 'NotificationsPage', 'ClipboardPage']
 
 watch(currentView, (v) => {
   if (v !== 'todo' && v !== 'taskDetail') {
@@ -195,83 +267,150 @@ watch(currentView, (v) => {
   if (v !== 'memos') {
     memoSearchQuery.value = ''
   }
+  if (v !== 'clipboard') {
+    clipboardSearchQuery.value = ''
+  }
 })
 
-const navItems = [
+interface NavIconSpec {
+  fill?: string
+  paths: string[]
+  rects?: Array<{ x: number; y: number; w: number; h: number; rx?: number }>
+}
+
+const navItems: ReadonlyArray<{
+  key: 'tasks' | 'workspace' | 'notifications' | 'stats'
+  label: string
+  title: string
+  isBrand: boolean
+  icon: NavIconSpec
+}> = [
   {
     key: 'tasks',
     label: '首页',
-    title: '首页',
-    iconPaths: [
-      'M2.5 7.5L8 2.5l5.5 5',
-      'M4 6.5V13.5h8V6.5',
-      'M6.75 13.5V9.5h2.5v4',
-    ],
+    title: 'FlowIsle',
+    isBrand: true,
+    icon: {
+      fill: 'M4.75 9.25L10 4.25l5.25 5v6.75h-3.5v-4.25h-3.5V16h-3.5z',
+      paths: [
+        'M3 10L10 3.75L17 10',
+        'M4.75 9.25V16.25H15.25V9.25',
+        'M8.25 16.25V11.75H11.75V16.25',
+      ],
+    },
   },
   {
-    key: 'todo',
-    label: 'TODO',
-    title: 'TODO',
-    iconPaths: [
-      'M2.5 2.5h11v11h-11z',
-      'M5.25 8.25l2 2 3.75-4.25',
-    ],
-  },
-  {
-    key: 'memos',
-    label: '备忘',
-    title: '备忘录',
-    iconPaths: [
-      'M3.5 2.25h6.25l2.75 2.75v8.75H3.5z',
-      'M9.5 2.25v3h3',
-      'M5.75 8h4.5',
-      'M5.75 10.75h3.25',
-    ],
-  },
-  {
-    key: 'stats',
-    label: '统计',
-    title: '统计',
-    iconPaths: [
-      'M2.25 13.5h11.5',
-      'M4.25 13.5V9',
-      'M8 13.5V4.25',
-      'M11.75 13.5V6.75',
-    ],
-  },
-  {
-    key: 'radio',
-    label: '电台',
-    title: '专注电台',
-    iconPaths: [
-      'M6 11.75V4l7-1.25v7.5',
-      'M3.5 11.75a1.5 1.5 0 1 0 3 0 1.5 1.5 0 1 0-3 0',
-      'M10 10.25a1.5 1.5 0 1 0 3 0 1.5 1.5 0 1 0-3 0',
-    ],
+    key: 'workspace',
+    label: '清单',
+    title: '清单与备忘',
+    isBrand: false,
+    icon: {
+      fill: 'M5.75 3.25h8.5a2.5 2.5 0 0 1 2.5 2.5v8.5a2.5 2.5 0 0 1-2.5 2.5h-8.5a2.5 2.5 0 0 1-2.5-2.5v-8.5a2.5 2.5 0 0 1 2.5-2.5z',
+      paths: ['M6.75 10.25L9 12.5L13.75 7.5'],
+      rects: [{ x: 3.25, y: 3.25, w: 13.5, h: 13.5, rx: 2.5 }],
+    },
   },
   {
     key: 'notifications',
-    label: '通知',
-    title: '通知中心',
-    iconPaths: [
-      'M8 2.25a3.75 3.75 0 0 0-3.75 3.75v3.25L2.75 11.25h10.5l-1.5-2V6A3.75 3.75 0 0 0 8 2.25z',
-      'M6.5 13.5h3',
-    ],
+    label: '消息',
+    title: '消息中心',
+    isBrand: false,
+    icon: {
+      fill: 'M10 3.75a4.25 4.25 0 0 0-4.25 4.25v3.25L4.25 13.75h11.5l-1.5-2.5V8A4.25 4.25 0 0 0 10 3.75z',
+      paths: [
+        'M10 3.75a4.25 4.25 0 0 0-4.25 4.25v3.25L4.25 13.75h11.5l-1.5-2.5V8A4.25 4.25 0 0 0 10 3.75z',
+        'M8.25 16.5h3.5',
+        'M10 2.25v1.5',
+      ],
+    },
   },
   {
-    key: 'settings',
-    label: '设置',
-    title: '设置',
-    iconPaths: [
-      'M8 5.25a2.75 2.75 0 1 0 0 5.5 2.75 2.75 0 0 0 0-5.5z',
-      'M8 1.75v1.5M8 12.75v1.5M1.75 8h1.5M12.75 8h1.5M3.58 3.58l1.1 1.1M11.32 11.32l1.1 1.1M12.42 3.58l-1.1 1.1M4.68 11.32l-1.1 1.1',
-    ],
+    key: 'stats',
+    label: '足迹',
+    title: '足迹与伙伴',
+    isBrand: false,
+    icon: {
+      fill: 'M4.25 10.5h2.5v5.75h-2.5zM8.75 4.75h2.5v11.5h-2.5zM13.25 7.75h2.5v8.5h-2.5z',
+      paths: ['M2.75 16.5H17.25'],
+      rects: [
+        { x: 4.25, y: 10.5, w: 2.5, h: 6, rx: 0.6 },
+        { x: 8.75, y: 4.75, w: 2.5, h: 11.75, rx: 0.6 },
+        { x: 13.25, y: 7.75, w: 2.5, h: 8.75, rx: 0.6 },
+      ],
+    },
   },
-] as const
+]
 
-const currentTitleMeta = computed(() =>
-  navItems.find(item => item.key === (currentView.value === 'taskDetail' ? 'todo' : currentView.value)) ?? navItems[0]
-)
+const utilityTitleMeta: Record<'radio' | 'settings' | 'clipboard' | 'todo' | 'memos' | 'taskDetail', { title: string; isBrand?: boolean; icon: NavIconSpec }> = {
+  todo: {
+    title: '待办',
+    icon: {
+      fill: 'M5.75 3.25h8.5a2.5 2.5 0 0 1 2.5 2.5v8.5a2.5 2.5 0 0 1-2.5 2.5h-8.5a2.5 2.5 0 0 1-2.5-2.5v-8.5a2.5 2.5 0 0 1 2.5-2.5z',
+      paths: ['M6.75 10.25L9 12.5L13.75 7.5'],
+      rects: [{ x: 3.25, y: 3.25, w: 13.5, h: 13.5, rx: 2.5 }],
+    },
+  },
+  taskDetail: {
+    title: '任务详情',
+    icon: {
+      fill: 'M5.75 3.25h8.5a2.5 2.5 0 0 1 2.5 2.5v8.5a2.5 2.5 0 0 1-2.5 2.5h-8.5a2.5 2.5 0 0 1-2.5-2.5v-8.5a2.5 2.5 0 0 1 2.5-2.5z',
+      paths: ['M6.75 10.25L9 12.5L13.75 7.5'],
+      rects: [{ x: 3.25, y: 3.25, w: 13.5, h: 13.5, rx: 2.5 }],
+    },
+  },
+  memos: {
+    title: '备忘',
+    icon: {
+      fill: 'M4.5 3h7.25L15.5 6.75V17h-11z',
+      paths: [
+        'M4.5 3h7.25L15.5 6.75V17h-11V3z',
+        'M11.5 3v4h4',
+        'M7.25 10.25h5.5',
+        'M7.25 13.25h3.75',
+      ],
+    },
+  },
+  clipboard: {
+    title: '剪贴板',
+    icon: {
+      fill: 'M4.5 4.25h11V17h-11z',
+      paths: [
+        'M7.25 2.75h5.5v2.75h-5.5z',
+        'M7.25 4.25H4.5V17h11V4.25h-2.75',
+        'M7.25 9.25h5.5',
+        'M7.25 12.5h3.75',
+      ],
+    },
+  },
+  radio: {
+    title: '专注电台',
+    icon: {
+      paths: [
+        'M7.75 14V5l8.25-1.5v8.75',
+        'M4.5 14a2 2 0 1 0 4 0a2 2 0 1 0-4 0',
+        'M12.5 12.25a2 2 0 1 0 4 0a2 2 0 1 0-4 0',
+      ],
+    },
+  },
+  settings: {
+    title: '设置',
+    icon: {
+      fill: 'M10 6.75a3.25 3.25 0 1 0 0 6.5a3.25 3.25 0 1 0 0-6.5z',
+      paths: [
+        'M10 6.75a3.25 3.25 0 1 0 0 6.5a3.25 3.25 0 1 0 0-6.5z',
+        'M10 2.5v2M10 15.5v2M2.5 10h2M15.5 10h2M4.7 4.7l1.4 1.4M13.9 13.9l1.4 1.4M15.3 4.7l-1.4 1.4M6.1 13.9l-1.4 1.4',
+      ],
+    },
+  },
+}
+
+const currentTitleMeta = computed(() => {
+  const v = currentView.value
+  if (v in utilityTitleMeta) {
+    return utilityTitleMeta[v as keyof typeof utilityTitleMeta]
+  }
+  return navItems.find(item => item.key === v) ?? navItems[0]
+})
 const isClosing = ref(false)
 const panelRootRef = ref<HTMLElement | null>(null)
 const panelAnimState = ref<'hidden' | 'steady' | 'opening-ready' | 'opening' | 'closing'>('hidden')
@@ -282,6 +421,8 @@ let settleTimer: number | null = null
 let unlistenTransition: (() => void) | null = null
 let unlistenOpenNotifications: (() => void) | null = null
 let unlistenOpenTask: (() => void) | null = null
+let unlistenOpenClipboard: (() => void) | null = null
+let unlistenTelemetryReq: (() => void) | null = null
 let uninstallPixelSpark: (() => void) | null = null
 let closeFallbackTimer: number | null = null
 
@@ -440,6 +581,10 @@ onMounted(async () => {
       openNotificationDestination('todo')
     }
   })
+  unlistenOpenClipboard = await listen<{ tab?: 'text' | 'images' }>('open-clipboard', ({ payload }) => {
+    clipboardInitialTab.value = payload?.tab === 'images' ? 'images' : 'text'
+    navigateTo('clipboard')
+  })
   await invoke('set_click_through', { ignore: false }).catch(() => {})
 
   const win = getCurrentWebviewWindow()
@@ -452,6 +597,11 @@ onMounted(async () => {
   unlistenTransition = await listen<string>('panel-window-transition', event => {
     void onWindowTransition(String(event.payload ?? ''))
   })
+
+  unlistenTelemetryReq = await listen('island-telemetry-request', () => {
+    emitIslandTelemetry()
+  })
+  emitIslandTelemetry()
 
   if (panelRootRef.value) {
     uninstallPixelSpark = installGlobalPixelSpark(panelRootRef.value)
@@ -467,6 +617,8 @@ onUnmounted(() => {
   if (unlistenTransition) unlistenTransition()
   if (unlistenOpenNotifications) unlistenOpenNotifications()
   if (unlistenOpenTask) unlistenOpenTask()
+  if (unlistenOpenClipboard) unlistenOpenClipboard()
+  if (unlistenTelemetryReq) unlistenTelemetryReq()
 })
 
 async function closeWindow() {
@@ -499,23 +651,71 @@ async function closeWindow() {
       <div class="panel-inner">
       <PanelTitleBar
         :title="currentTitleMeta.title"
-        :icon-paths="[...currentTitleMeta.iconPaths]"
-        :show-search="currentView === 'todo' || currentView === 'memos'"
-        :search-query="currentView === 'memos' ? memoSearchQuery : todoSearchQuery"
-        :search-placeholder="currentView === 'memos' ? '搜索备忘录...' : (todoActiveTabLabel ? `搜索「${todoActiveTabLabel}」...` : '搜索当前分类...')"
-        @update:search-query="currentView === 'memos' ? (memoSearchQuery = $event) : (todoSearchQuery = $event)"
+        :is-brand="Boolean('isBrand' in currentTitleMeta && currentTitleMeta.isBrand)"
+        :icon="currentTitleMeta.icon"
+        :show-search="currentView === 'todo' || currentView === 'memos' || currentView === 'clipboard'"
+        :search-query="currentView === 'memos' ? memoSearchQuery : currentView === 'clipboard' ? clipboardSearchQuery : todoSearchQuery"
+        :search-placeholder="currentView === 'memos' ? '搜索备忘录...' : currentView === 'clipboard' ? '搜索剪贴板...' : (todoActiveTabLabel ? `搜索「${todoActiveTabLabel}」...` : '搜索当前分类...')"
+        :clipboard-active="currentView === 'clipboard'"
+        :radio-active="currentView === 'radio'"
+        :settings-active="currentView === 'settings'"
+        @update:search-query="currentView === 'memos' ? (memoSearchQuery = $event) : currentView === 'clipboard' ? (clipboardSearchQuery = $event) : (todoSearchQuery = $event)"
         @open-companion="openCompanionPanel"
+        @open-clipboard="toggleUtilityView('clipboard')"
+        @open-radio="toggleUtilityView('radio')"
+        @open-settings="toggleUtilityView('settings')"
         @close="closeWindow"
       />
+      <div v-if="isWorkspaceView" class="workspace-subbar" role="tablist" aria-label="清单视图切换">
+        <div class="workspace-seg" :style="{ '--seg-index': currentView === 'memos' ? 1 : 0 }">
+          <span class="workspace-seg-thumb" aria-hidden="true" />
+          <button
+            type="button"
+            role="tab"
+            class="workspace-seg-btn"
+            :class="{ active: currentView === 'todo' }"
+            :aria-selected="currentView === 'todo'"
+            @click="navigateTo('todo')"
+          >
+            <span>待办</span>
+            <span v-if="pendingTodoCount > 0" class="seg-count">{{ pendingTodoCount }}</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            class="workspace-seg-btn"
+            :class="{ active: currentView === 'memos' }"
+            :aria-selected="currentView === 'memos'"
+            @click="navigateTo('memos')"
+          >
+            <span>备忘</span>
+            <span v-if="totalMemoCount > 0" class="seg-count">{{ totalMemoCount }}</span>
+          </button>
+        </div>
+      </div>
       <div ref="panelContent" class="panel-body" tabindex="-1">
         <KeepAlive :include="cachedPanelViews" :max="3">
-          <TaskArea v-if="currentView === 'tasks'" key="tasks" category="today" @close="closeWindow" @open-companion="openCompanionPanel" />
+          <TaskArea
+            v-if="currentView === 'tasks'"
+            key="tasks"
+            category="today"
+            @close="closeWindow"
+            @open-companion="openCompanionPanel"
+            @open-todo="navigateTo('todo')"
+            @open-memos="navigateTo('memos')"
+            @open-notifications="navigateTo('notifications')"
+            @open-clipboard="navigateTo('clipboard')"
+            @open-counters="openStatsCounters"
+            @open-radio="navigateTo('radio')"
+            @open-stats="openStatsRecords"
+          />
           <TodoPage v-else-if="currentView === 'todo'" key="todo" :initial-tab="todoInitialTab" :search-query="todoSearchQuery" @view-detail="taskId => { taskIdForDetail = taskId; navigateTo('taskDetail') }" @tab-change="tab => { todoInitialTab = tab }" @active-tab-label="todoActiveTabLabel = $event" />
           <TaskDetailPage v-else-if="currentView === 'taskDetail'" key="taskDetail" :task-id="taskIdForDetail" @back="navigateTo('todo')" />
-          <SettingsPage v-else-if="currentView === 'settings'" key="settings" @back="navigateTo('tasks')" />
+          <SettingsPage v-else-if="currentView === 'settings'" key="settings" @back="navigateTo(lastPrimaryView)" />
           <MemoPage v-else-if="currentView === 'memos'" key="memos" :search-query="memoSearchQuery" @back="navigateTo('tasks')" />
           <StatsPage v-else-if="currentView === 'stats'" key="stats" @back="navigateTo('tasks')" />
-          <RadioPage v-else-if="currentView === 'radio'" key="radio" @back="navigateTo('tasks')" />
+          <RadioPage v-else-if="currentView === 'radio'" key="radio" @back="navigateTo(lastPrimaryView)" />
+          <ClipboardPage v-else-if="currentView === 'clipboard'" key="clipboard" :initial-tab="clipboardInitialTab" :search-query="clipboardSearchQuery" @back="navigateTo(lastPrimaryView)" />
           <NotificationsPage
             v-else-if="currentView === 'notifications'"
             key="notifications"
@@ -538,24 +738,37 @@ async function closeWindow() {
         >
           <span
             class="nav-pixel-slider"
-            :class="{ 'is-gliding': navGliding }"
+            :class="{ 'is-gliding': navGliding, 'is-utility': isUtilityView }"
             aria-hidden="true"
           />
           <button
             v-for="item in navItems"
             :key="item.key"
             class="nav-btn"
-            :class="{ active: (currentView === 'taskDetail' ? 'todo' : currentView) === item.key }"
-            @click="navigateTo(item.key)"
+            :class="{ active: !isUtilityView && activeNavKey === item.key }"
+            @click="navigateNav(item.key)"
           >
             <span class="nav-icon" aria-hidden="true">
-              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="square" stroke-linejoin="miter">
+              <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">
+                <path v-if="item.icon.fill" :d="item.icon.fill" fill="currentColor" fill-opacity="0.13" stroke="none" />
+                <rect
+                  v-for="(r, ri) in item.icon.rects"
+                  :key="`${item.key}-rect-${ri}`"
+                  :x="r.x"
+                  :y="r.y"
+                  :width="r.w"
+                  :height="r.h"
+                  :rx="r.rx ?? 0"
+                />
                 <path
-                  v-for="(path, pathIndex) in item.iconPaths"
+                  v-for="(path, pathIndex) in item.icon.paths"
                   :key="`${item.key}-icon-${pathIndex}`"
                   :d="path"
                 />
               </svg>
+              <span v-if="item.key === 'notifications' && unreadCount > 0" class="nav-badge">
+                {{ unreadCount > 99 ? '99+' : unreadCount }}
+              </span>
             </span>
             <span class="nav-label">{{ item.label }}</span>
           </button>
@@ -595,7 +808,7 @@ async function closeWindow() {
   flex-direction: column;
   width: 100%;
   height: 100%;
-  background: var(--panel-shell-bg);
+  background: var(--panel-ambient-bg), var(--panel-shell-bg);
   border: 1px solid var(--panel-shell-border);
   border-radius: 22px;
   box-shadow: var(--panel-shell-edge);
@@ -684,10 +897,11 @@ async function closeWindow() {
   background: var(--panel-vignette-bg);
 }
 
-/* 清透琉璃：干净通透、纯白顶边高光线，无斜纹无噪点 */
+/* 清透琉璃：通透光学琉璃 + 斜角轻折光 + 晶莹内边，无颗粒噪点 */
 .glass-bright {
   --panel-mode-sheen:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.34) 0%, rgba(255, 255, 255, 0.06) 10%, rgba(255, 255, 255, 0) 24%);
+    linear-gradient(148deg, rgba(255, 255, 255, 0.28) 0%, rgba(255, 255, 255, 0.08) 18%, rgba(255, 255, 255, 0) 42%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.24) 0%, rgba(255, 255, 255, 0) 12%);
   --panel-sheen-opacity: 1;
   --panel-grain: 0;
 }
@@ -701,13 +915,14 @@ async function closeWindow() {
   opacity: 0;
 }
 
-/* 微雾凝霜：柔和顶边漫反射 + 极微细丝绒感，干净不偏色 */
+/* 微雾凝霜：柔和穹顶漫反射 + 极细丝绒雾砂，温润通透不刺眼 */
 .glass-frost {
   --panel-mode-sheen:
-    radial-gradient(110% 52% at 50% -10%, rgba(255, 255, 255, 0.16), transparent 68%);
+    radial-gradient(125% 48% at 50% -14%, rgba(255, 255, 255, 0.14), transparent 66%),
+    radial-gradient(85% 40% at 88% 4%, var(--v2-glow), transparent 62%);
   --panel-sheen-opacity: 1;
-  --panel-grain: 0.035;
-  --panel-grain-size: 96px;
+  --panel-grain: 0.042;
+  --panel-grain-size: 92px;
 }
 
 .glass-frost .panel-card {
@@ -719,13 +934,13 @@ async function closeWindow() {
   background: none;
 }
 
-/* 静谧哑光：高不透明纯陶瓷/曜石质感，聚焦阅读零干扰 */
+/* 静谧哑光：高不透明素瓷/矿石哑面，零眩光高光，文字密集桌面最沉稳 */
 .glass-acrylic {
   --panel-mode-sheen:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.09) 0%, rgba(255, 255, 255, 0) 14%);
+    linear-gradient(180deg, rgba(255, 255, 255, 0.045) 0%, rgba(255, 255, 255, 0) 10%);
   --panel-sheen-opacity: 1;
-  --panel-grain: 0.02;
-  --panel-grain-size: 72px;
+  --panel-grain: 0.024;
+  --panel-grain-size: 68px;
 }
 
 .glass-acrylic .panel-card {
@@ -845,6 +1060,12 @@ async function closeWindow() {
   background: transparent;
 }
 
+.panel-body > * {
+  flex: 1 1 0;
+  min-height: 0;
+  width: 100%;
+}
+
 /* 主页面顺滑阻尼切换（同步挂载期施加于容器，永不死锁且无首帧闪回抽动） */
 .panel-body.view-enter-next {
   animation: view-enter-next 210ms cubic-bezier(0.22, 1, 0.36, 1) both;
@@ -876,6 +1097,83 @@ async function closeWindow() {
   }
 }
 
+.workspace-subbar {
+  padding: 6px 12px 2px;
+  flex-shrink: 0;
+}
+
+.workspace-seg {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  padding: 2px;
+  border-radius: 10px;
+  background: var(--ui-well);
+  border: 1px solid var(--v2-line-soft);
+}
+
+.workspace-seg-thumb {
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  left: 2px;
+  width: calc((100% - 4px) / 2);
+  border-radius: 8px;
+  background: var(--v2-surface);
+  border: 1px solid color-mix(in srgb, var(--v2-accent) 22%, var(--v2-line));
+  box-shadow: var(--floating-pill-shadow);
+  transform: translate3d(calc(var(--seg-index, 0) * 100%), 0, 0);
+  transition: transform 220ms cubic-bezier(0.22, 1.06, 0.36, 1);
+  pointer-events: none;
+  z-index: 0;
+}
+
+.workspace-seg-btn {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 26px;
+  border: 0;
+  background: transparent;
+  color: var(--v2-muted);
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+  border-radius: 7px;
+  transition: color 150ms ease;
+}
+
+.workspace-seg-btn:hover {
+  color: var(--v2-ink);
+}
+
+.workspace-seg-btn.active {
+  color: var(--v2-accent);
+  font-weight: 650;
+}
+
+.seg-count {
+  padding: 0 5px;
+  min-width: 16px;
+  height: 15px;
+  border-radius: 5px;
+  background: var(--ui-well);
+  color: var(--v2-muted);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 15px;
+  font-variant-numeric: tabular-nums;
+}
+
+.workspace-seg-btn.active .seg-count {
+  background: var(--v2-accent-soft);
+  color: var(--v2-accent);
+}
+
 .panel-nav {
   position: relative;
   z-index: 7;
@@ -885,7 +1183,7 @@ async function closeWindow() {
   margin: 0;
   padding: 6px 10px 8px;
   border: 0;
-  border-top: 1px solid var(--v2-line);
+  border-top: 1px solid var(--v2-line-soft);
   border-radius: 0;
   background: transparent;
   box-shadow: none;
@@ -895,7 +1193,7 @@ async function closeWindow() {
 .panel-nav-track {
   position: relative;
   display: grid;
-  grid-template-columns: repeat(7, minmax(0, 1fr));
+  grid-template-columns: repeat(var(--nav-count, 4), minmax(0, 1fr));
   align-items: center;
   width: 100%;
   padding: 2px 0;
@@ -910,15 +1208,19 @@ async function closeWindow() {
   top: 2px;
   bottom: 2px;
   left: 0;
-  width: calc(100% / var(--nav-count, 7));
+  width: calc(100% / var(--nav-count, 4));
   border-radius: 9px;
   background-color: var(--v2-surface);
-  border: 1px solid color-mix(in srgb, var(--v2-accent) 28%, var(--v2-line));
+  border: 1px solid color-mix(in srgb, var(--v2-accent) 20%, var(--v2-line));
   box-shadow: var(--floating-pill-shadow);
   transform: translate3d(calc(var(--nav-index, 0) * 100%), 0, 0);
-  transition: transform 230ms cubic-bezier(0.22, 1.06, 0.36, 1), box-shadow 180ms ease;
+  transition: transform 230ms cubic-bezier(0.22, 1.06, 0.36, 1), opacity 180ms ease, box-shadow 180ms ease;
   pointer-events: none;
   z-index: 0;
+}
+
+.nav-pixel-slider.is-utility {
+  opacity: 0;
 }
 
 .nav-pixel-slider::before {
@@ -1001,24 +1303,43 @@ async function closeWindow() {
 }
 
 .nav-icon {
-  width: 14px;
-  height: 14px;
+  position: relative;
+  width: 16px;
+  height: 16px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
 }
 
+.nav-badge {
+  position: absolute;
+  top: -5px;
+  right: -8px;
+  min-width: 14px;
+  height: 14px;
+  padding: 0 3px;
+  border-radius: 5px;
+  background: var(--v2-accent);
+  color: var(--v2-on-accent);
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 14px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  box-shadow: 0 1px 3px var(--v2-shadow);
+}
+
 .nav-icon svg {
-  width: 100%;
-  height: 100%;
-  stroke-width: 1.8;
+  width: 16px;
+  height: 16px;
+  display: block;
 }
 
 .nav-label {
   line-height: 1;
   white-space: nowrap;
-  font-size: 11px;
+  font-size: 12.5px;
   letter-spacing: 0.01em;
 }
 

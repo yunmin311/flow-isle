@@ -1,6 +1,6 @@
 import { ref, computed, watch } from 'vue'
 import { readTextFile, writeTextFile, mkdir, BaseDirectory } from '@tauri-apps/plugin-fs'
-import { emit } from '@tauri-apps/api/event'
+import { emit, listen } from '@tauri-apps/api/event'
 import { invoke, convertFileSrc } from '@tauri-apps/api/core'
 
 export type StationIcon = 'code' | 'wave' | 'drone' | 'planet' | 'star' | 'pill' | 'folder' | 'coffee' | 'jazz' | 'spy' | 'hacker' | 'link'
@@ -622,19 +622,32 @@ async function save() {
   }
 }
 
-watch([radioSettings, customStations], () => {
-  save()
+function emitRadioState() {
   emit('radio-state-update', {
     playing: playing.value,
     stationId: radioSettings.value.currentStationId,
+    stationName: currentStation.value?.name ?? null,
+  }).catch(() => {})
+}
+
+let radioRequestListening = false
+function ensureRadioRequestListener() {
+  if (radioRequestListening || typeof window === 'undefined' || !('__TAURI_INTERNALS__' in window)) return
+  radioRequestListening = true
+  void listen('radio-state-request', () => {
+    emitRadioState()
+  }).catch(() => {
+    radioRequestListening = false
   })
+}
+
+watch([radioSettings, customStations], () => {
+  save()
+  emitRadioState()
 }, { deep: true })
 
 watch(playing, () => {
-  emit('radio-state-update', {
-    playing: playing.value,
-    stationId: radioSettings.value.currentStationId,
-  })
+  emitRadioState()
 })
 
 // ---- Playback controls ----
@@ -803,6 +816,7 @@ async function setVolume(v: number) {
 
 export function useRadio() {
   if (!loaded.value) loadSettings()
+  ensureRadioRequestListener()
 
   return {
     stations: allStations,

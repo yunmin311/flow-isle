@@ -6,7 +6,12 @@ import { useTaskGroups } from '../composables/useTaskGroups'
 import { useSettings } from '../composables/useSettings'
 import { useCompanion, resolveIslandCompanionSprite, companionDisplayName, triggerCompanionReaction, ALBUM_MINUTES } from '../composables/useCompanion'
 import { useRadio } from '../composables/useRadio'
-import { getCategoryColor } from '../composables/useMemos'
+import { useNotifications } from '../composables/useNotifications'
+import { useScreenshots } from '../composables/useScreenshots'
+import { useClipboardHistory } from '../composables/useClipboardHistory'
+import { useCounters } from '../composables/useCounters'
+import { useDailyStats } from '../composables/useDailyStats'
+import { useMemos, getCategoryColor } from '../composables/useMemos'
 import PixelTime from '../components/PixelTime.vue'
 import StatNumber from '../components/StatNumber.vue'
 import CompanionEmote, { type CompanionEmoteKind } from '../components/CompanionEmote.vue'
@@ -15,6 +20,13 @@ import { triggerPixelBurstFromEvent, triggerPixelBurstAtElement, triggerPixelDis
 const emit = defineEmits<{
   close: []
   openCompanion: []
+  openTodo: []
+  openMemos: []
+  openNotifications: []
+  openClipboard: []
+  openCounters: []
+  openRadio: []
+  openStats: []
 }>()
 
 const { groups } = useTaskGroups()
@@ -50,7 +62,13 @@ const {
 
 const { settings } = useSettings()
 const { selectedCompanion, companionRecord, getCompanionStage, activeReaction } = useCompanion()
-const { playing: radioPlaying } = useRadio()
+const { playing: radioPlaying, currentStation, toggle: toggleRadio } = useRadio()
+const { records: notifRecords, unreadCount } = useNotifications()
+const { records: screenshotRecords } = useScreenshots()
+const { records: clipboardRecords } = useClipboardHistory()
+const { pinnedCounters, incrementCounter, currentTodayCount } = useCounters()
+const { todayStat } = useDailyStats()
+const { memos } = useMemos()
 
 // 快速专注：不依赖 TODO，直接用虚拟任务启动一个番茄
 const QUICK_TASK_ID = 'quick-focus'
@@ -124,6 +142,30 @@ const companionSummary = computed(() => {
   }
 })
 
+// --- Bento Live Telemetry ---
+const latestNotification = computed(() => {
+  const unread = notifRecords.value.find(r => !r.read)
+  return unread ?? notifRecords.value[0] ?? null
+})
+
+const inboxHeadline = computed(() => {
+  const rec = latestNotification.value
+  if (!rec) return '一片安静，暂无消息'
+  return rec.title || rec.detail || rec.app || '新消息'
+})
+
+const inboxMeta = computed(() => {
+  const total = notifRecords.value.length
+  return total > 0 ? `共 ${total} 条通知与邮件` : '系统通知 · 多账号邮件'
+})
+
+const pendingTodoCount = computed(() =>
+  tasks.value.filter(t => !isTaskDoneOnDate(t, todayString.value)).length,
+)
+
+const totalMemoCount = computed(() => memos.value.length)
+const totalClipboardCount = computed(() => clipboardRecords.value.length + screenshotRecords.value.length)
+
 function handleHeroAction(event?: MouseEvent) {
   if (pendingNotification.value) {
     triggerPixelBurstFromEvent(event, pendingNotification.value === 'focus-done' ? 'break' : 'accent', 8)
@@ -140,6 +182,11 @@ function handleHeroAction(event?: MouseEvent) {
   }
   triggerPixelBurstFromEvent(event, 'accent', 8)
   startQuick()
+}
+
+function handleToggleRadio(event: MouseEvent) {
+  triggerPixelBurstFromEvent(event, 'accent', 4)
+  void toggleRadio()
 }
 
 // --- Quick-add state ---
@@ -299,7 +346,6 @@ function handleDoneTask(taskId: string, event?: MouseEvent) {
   const task = tasks.value.find(item => item.id === taskId)
   const doneToday = task ? isDoneToday(task) : false
   if (activeTaskId.value === taskId) {
-    // 已完成的任务再次点击是撤销完成，不再重复累计番茄。
     if (!doneToday) incrementPomodoro(taskId)
     abandon()
   }
@@ -312,14 +358,38 @@ function handleDoneTask(taskId: string, event?: MouseEvent) {
 </script>
 
 <template>
-  <div class="home-page">
-    <!-- Timer hero -->
+  <div class="home-page bento-deck">
+    <!-- Bento 1: Focus Engine × Live Companion Hero -->
     <section ref="heroRef" class="focus-hero" :class="{ 'is-break': phase === 'break', 'is-running': running }" tabindex="-1" aria-label="专注计时">
-      <div class="hero-eyebrow">
-        <span class="pixel-status" aria-hidden="true"></span>
-        <span>{{ heroEyebrow }}</span>
-        <span v-if="activeSubtaskTitle" class="hero-subtask">· {{ activeSubtaskTitle }}</span>
+      <div class="hero-top-row">
+        <div class="hero-eyebrow">
+          <span class="pixel-status" aria-hidden="true"></span>
+          <span>{{ heroEyebrow }}</span>
+          <span v-if="activeSubtaskTitle" class="hero-subtask">· {{ activeSubtaskTitle }}</span>
+        </div>
+
+        <button
+          type="button"
+          class="hero-companion-pill"
+          :class="{ 'is-reacting': companionSummary.reacting }"
+          :title="`${companionSummary.displayName} · ${companionSummary.statusText}`"
+          @click="emit('openCompanion')"
+        >
+          <span class="companion-sprite-wrap">
+            <img
+              :src="companionSummary.sprite.url"
+              :width="companionSummary.sprite.width"
+              :height="companionSummary.sprite.height"
+              alt=""
+              class="companion-sprite"
+            />
+            <CompanionEmote v-if="companionSummary.emote" :kind="companionSummary.emote" compact />
+          </span>
+          <span class="companion-name">{{ companionSummary.displayName }}</span>
+          <span class="companion-meter">{{ companionSummary.progressText }}</span>
+        </button>
       </div>
+
       <h1>{{ heroTitle }}</h1>
 
       <div class="hero-clock">
@@ -379,28 +449,79 @@ function handleDoneTask(taskId: string, event?: MouseEvent) {
           <button v-if="activeTaskId" class="quiet-action" @click="abandon()">停止</button>
         </template>
       </div>
-
-      <!-- Companion Micro-Bar -->
-      <button class="hero-companion" :class="{ 'is-reacting': companionSummary.reacting }" title="打开陪伴与相册" @click="emit('openCompanion')">
-        <span class="companion-sprite-wrap">
-          <img
-            :src="companionSummary.sprite.url"
-            :width="companionSummary.sprite.width"
-            :height="companionSummary.sprite.height"
-            alt=""
-            class="companion-sprite"
-          />
-          <CompanionEmote v-if="companionSummary.emote" :kind="companionSummary.emote" compact />
-        </span>
-        <span class="companion-name">{{ companionSummary.displayName }}</span>
-        <span class="companion-stage">{{ companionSummary.statusText }}</span>
-        <span class="companion-meter">{{ companionSummary.progressText }}</span>
-      </button>
     </section>
 
-    <!-- Focus Queue -->
-    <div class="focus-zone">
-      <div class="zone-header">核心专注</div>
+    <!-- Bento 2: 2-Column Live Telemetry (Messages + Radio) -->
+    <div class="bento-grid" aria-label="首页快捷卡片">
+      <button type="button" class="bento-tile bento-inbox" :class="{ 'has-unread': unreadCount > 0 }" @click="emit('openNotifications')">
+        <div class="bento-tile-head">
+          <span class="bento-kicker">
+            <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="square" aria-hidden="true">
+              <path d="M8 2.25a3.75 3.75 0 0 0-3.75 3.75v3.25L2.75 11.25h10.5l-1.5-2V6A3.75 3.75 0 0 0 8 2.25z" />
+              <path d="M6.5 13.5h3" />
+            </svg>
+            <span>消息中枢</span>
+          </span>
+          <span v-if="unreadCount > 0" class="bento-pill accent">{{ unreadCount > 99 ? '99+' : unreadCount }} 未读</span>
+          <span v-else class="bento-pill quiet">安静</span>
+        </div>
+        <div class="bento-tile-main">{{ inboxHeadline }}</div>
+        <div class="bento-tile-sub">{{ inboxMeta }}</div>
+      </button>
+
+      <div
+        class="bento-tile bento-radio"
+        :class="{ 'is-playing': radioPlaying }"
+        role="button"
+        tabindex="0"
+        @click="emit('openRadio')"
+        @keydown.enter.prevent="emit('openRadio')"
+        @keydown.space.prevent="emit('openRadio')"
+      >
+        <div class="bento-tile-head">
+          <span class="bento-kicker">
+            <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="square" aria-hidden="true">
+              <path d="M6 11.75V4l7-1.25v7.5" />
+              <path d="M3.5 11.75a1.5 1.5 0 1 0 3 0 1.5 1.5 0 1 0-3 0" />
+              <path d="M10 10.25a1.5 1.5 0 1 0 3 0 1.5 1.5 0 1 0-3 0" />
+            </svg>
+            <span>专注电台</span>
+          </span>
+          <span v-if="radioPlaying" class="bento-eq" aria-hidden="true">
+            <i /><i /><i />
+          </span>
+          <span v-else class="bento-pill quiet">待机</span>
+        </div>
+        <div class="bento-radio-row">
+          <div class="bento-radio-copy">
+            <div class="bento-tile-main">{{ currentStation?.name ?? '专注电台' }}</div>
+            <div class="bento-tile-sub">{{ radioPlaying ? '白噪音播放中' : '点右侧直接播放' }}</div>
+          </div>
+          <button
+            type="button"
+            class="bento-radio-toggle"
+            :class="{ playing: radioPlaying }"
+            :aria-label="radioPlaying ? '暂停电台' : '播放电台'"
+            :title="radioPlaying ? '暂停电台' : '播放电台'"
+            @click.stop="handleToggleRadio($event)"
+          >
+            <svg v-if="radioPlaying" width="10" height="10" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <rect x="6" y="4" width="4" height="16" rx="1" /><rect x="14" y="4" width="4" height="16" rx="1" />
+            </svg>
+            <svg v-else width="10" height="10" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <path d="M7.5 4.8v14.4L19.5 12z" />
+            </svg>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Bento 3: Core Focus Queue + Docked Quick Capture -->
+    <section class="focus-zone" aria-label="核心专注队列">
+      <div class="zone-header-row">
+        <div class="zone-header">核心专注</div>
+        <button type="button" class="zone-link" @click="emit('openTodo')">全部待办 ›</button>
+      </div>
 
       <div class="focus-container">
         <!-- 快速专注运行态 -->
@@ -423,7 +544,7 @@ function handleDoneTask(taskId: string, event?: MouseEvent) {
         <Transition name="pixel-vanish" @before-leave="el => triggerPixelDissolveAtElement(el, 'accent')">
           <div v-if="recentTasks.length === 0 && !quickActive" class="focus-empty">
             <span class="focus-empty-pip" aria-hidden="true"></span>
-            <span class="focus-empty-text">暂无核心任务 · 下方输入后按 <kbd class="focus-kbd">Shift+Enter</kbd> 直接开专注</span>
+            <span class="focus-empty-text">暂无核心任务 · 输入后 <kbd class="focus-kbd">Shift+Enter</kbd> 直接专注</span>
           </div>
         </Transition>
 
@@ -433,103 +554,154 @@ function handleDoneTask(taskId: string, event?: MouseEvent) {
           class="focus-task-list"
           @before-leave="el => triggerPixelDissolveAtElement(el, 'break')"
         >
-        <div
-          v-for="task in recentTasks"
-          :key="task.id"
-          class="focus-task-item"
-          :class="{ 'is-running': activeTaskId === task.id }"
-          :style="activeTaskId === task.id ? { '--active-color': phase === 'break' ? 'var(--break-color)' : 'var(--focus-color)' } : undefined"
-        >
-          <div class="task-row">
-            <span v-if="activeTaskId === task.id" class="running-dot" :class="{ paused: !running }" aria-hidden="true"></span>
-            <button
-              v-else
-              class="check-circle"
-              @click="handleDoneTask(task.id, $event)"
-              title="完成"
-              aria-label="完成"
-            ></button>
+          <div
+            v-for="task in recentTasks"
+            :key="task.id"
+            class="focus-task-item"
+            :class="{ 'is-running': activeTaskId === task.id }"
+            :style="activeTaskId === task.id ? { '--active-color': phase === 'break' ? 'var(--break-color)' : 'var(--focus-color)' } : undefined"
+          >
+            <div class="task-row">
+              <span v-if="activeTaskId === task.id" class="running-dot" :class="{ paused: !running }" aria-hidden="true"></span>
+              <button
+                v-else
+                class="check-circle"
+                @click="handleDoneTask(task.id, $event)"
+                title="完成"
+                aria-label="完成"
+              ></button>
 
-            <span
-              class="task-title"
-              :class="{ 'running-title': activeTaskId === task.id }"
-              @mouseenter="startScroll(task.id, $event.currentTarget)"
-              @mouseleave="stopScroll(task.id)"
-            >
-              <span class="task-title-text">{{ task.title }}</span>
-            </span>
-
-            <span v-if="task.groupId" class="task-group-badge">
-              <span class="group-dot-sm" :style="{ backgroundColor: getCategoryColor(groups.find(g => g.id === task.groupId)?.color ?? 'yellow').icon }"></span>
-              {{ groups.find(g => g.id === task.groupId)?.name ?? '' }}
-            </span>
-
-            <template v-if="activeTaskId === task.id">
-              <span class="task-timer"><StatNumber :value="displayTime" :size="16" inline /></span>
-              <button class="queue-btn icon-only" @click="handleStartTask(task, $event)" :title="running ? '暂停' : '继续'" :aria-label="running ? '暂停' : '继续'">
-                <svg v-if="running" width="10" height="10" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                  <rect x="6" y="4" width="4" height="16" rx="1" /><rect x="14" y="4" width="4" height="16" rx="1" />
-                </svg>
-                <svg v-else width="10" height="10" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                  <path d="M7.5 4.8v14.4L19.5 12z" />
-                </svg>
-              </button>
-              <button class="queue-btn icon-only done" @click="handleDoneTask(task.id, $event)" title="完成" aria-label="完成">
-                <svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="square" stroke-linejoin="miter" aria-hidden="true">
-                  <polyline points="3 8.5 6.5 12 13 4.5" />
-                </svg>
-              </button>
-              <button class="queue-btn icon-only subtle" @click="abandon()" title="停止" aria-label="停止">
-                <svg width="10" height="10" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
-                  <rect x="3.5" y="3.5" width="9" height="9" rx="1" />
-                </svg>
-              </button>
-            </template>
-            <template v-else>
-              <span v-if="task.pomodoroCount > 0" class="pomo-count">
-                <span class="pomo-dot" aria-hidden="true"></span>{{ task.pomodoroCount }}
+              <span
+                class="task-title"
+                :class="{ 'running-title': activeTaskId === task.id }"
+                @mouseenter="startScroll(task.id, $event.currentTarget)"
+                @mouseleave="stopScroll(task.id)"
+              >
+                <span class="task-title-text">{{ task.title }}</span>
               </span>
-              <button class="start-btn" @click="handleStartTask(task, $event)" title="开始" aria-label="开始">
-                <svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                  <path d="M7.5 4.8v14.4L19.5 12z" />
-                </svg>
-              </button>
-            </template>
-          </div>
-        </div>
-        </TransitionGroup>
-      </div>
-    </div>
 
-    <!-- Quick-add -->
-    <div class="quick-add-zone">
-      <div class="quick-add-row">
-        <div class="quick-add-search">
-          <svg class="search-icon" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="square" aria-hidden="true">
-            <path d="M8 3v10M3 8h10" />
-          </svg>
-          <input
-            ref="quickAddRef"
-            v-model="newTitle"
-            class="quick-add-field-input"
-            placeholder="添加任务 · Enter 保存"
-            title="Enter 保存，Shift+Enter 直接开始"
-            @keydown="handleInput"
-          />
+              <span v-if="task.groupId" class="task-group-badge">
+                <span class="group-dot-sm" :style="{ backgroundColor: getCategoryColor(groups.find(g => g.id === task.groupId)?.color ?? 'yellow').icon }"></span>
+                {{ groups.find(g => g.id === task.groupId)?.name ?? '' }}
+              </span>
+
+              <template v-if="activeTaskId === task.id">
+                <span class="task-timer"><StatNumber :value="displayTime" :size="16" inline /></span>
+                <button class="queue-btn icon-only" @click="handleStartTask(task, $event)" :title="running ? '暂停' : '继续'" :aria-label="running ? '暂停' : '继续'">
+                  <svg v-if="running" width="10" height="10" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                    <rect x="6" y="4" width="4" height="16" rx="1" /><rect x="14" y="4" width="4" height="16" rx="1" />
+                  </svg>
+                  <svg v-else width="10" height="10" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                    <path d="M7.5 4.8v14.4L19.5 12z" />
+                  </svg>
+                </button>
+                <button class="queue-btn icon-only done" @click="handleDoneTask(task.id, $event)" title="完成" aria-label="完成">
+                  <svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="square" stroke-linejoin="miter" aria-hidden="true">
+                    <polyline points="3 8.5 6.5 12 13 4.5" />
+                  </svg>
+                </button>
+                <button class="queue-btn icon-only subtle" @click="abandon()" title="停止" aria-label="停止">
+                  <svg width="10" height="10" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+                    <rect x="3.5" y="3.5" width="9" height="9" rx="1" />
+                  </svg>
+                </button>
+              </template>
+              <template v-else>
+                <span v-if="task.pomodoroCount > 0" class="pomo-count">
+                  <span class="pomo-dot" aria-hidden="true"></span>{{ task.pomodoroCount }}
+                </span>
+                <button class="start-btn" @click="handleStartTask(task, $event)" title="开始" aria-label="开始">
+                  <svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                    <path d="M7.5 4.8v14.4L19.5 12z" />
+                  </svg>
+                </button>
+              </template>
+            </div>
+          </div>
+        </TransitionGroup>
+
+        <!-- Docked Quick Capture -->
+        <div class="quick-add-dock">
+          <div class="quick-add-search">
+            <svg class="search-icon" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="square" aria-hidden="true">
+              <path d="M8 3v10M3 8h10" />
+            </svg>
+            <input
+              ref="quickAddRef"
+              v-model="newTitle"
+              class="quick-add-field-input"
+              placeholder="添加任务 · Enter 保存"
+              title="Enter 保存，Shift+Enter 直接开始"
+              @keydown="handleInput"
+            />
+          </div>
+          <button
+            class="quick-add-btn"
+            :disabled="!!activeTaskId"
+            :title="`无需任务，直接开始 ${settings.focusDuration} 分钟专注`"
+            @click="startQuick"
+          >
+            <svg class="btn-icon" width="9" height="9" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <path d="M7.5 4.8v14.4L19.5 12z" />
+            </svg>
+            <span>{{ settings.focusDuration }}′</span>
+          </button>
         </div>
-        <button
-          class="quick-add-btn"
-          :disabled="!!activeTaskId"
-          :title="`无需任务，直接开始 ${settings.focusDuration} 分钟专注`"
-          @click="startQuick"
-        >
-          <svg class="btn-icon" width="9" height="9" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-            <path d="M7.5 4.8v14.4L19.5 12z" />
-          </svg>
-          <span>{{ settings.focusDuration }}′</span>
+      </div>
+    </section>
+
+    <!-- Bento 4: Compact Today's Pulse & Workspace Shortcuts -->
+    <div class="bento-mini-grid" aria-label="今日速览">
+      <button type="button" class="bento-mini bento-stats-mini" @click="emit('openStats')">
+        <span class="mini-label">今日专注</span>
+        <span class="mini-metrics">
+          <StatNumber :value="todayStat.focusMinutes" unit="m" :size="16" inline />
+          <span class="mini-sep" aria-hidden="true">·</span>
+          <span class="mini-pomo">{{ todayStat.pomodoros }} 番茄</span>
+        </span>
+      </button>
+
+      <div class="bento-mini bento-workspace-mini">
+        <button type="button" class="mini-half" @click="emit('openTodo')">
+          <span class="mini-label">待办</span>
+          <span class="mini-num">{{ pendingTodoCount }}</span>
+        </button>
+        <span class="mini-divider" aria-hidden="true" />
+        <button type="button" class="mini-half" @click="emit('openMemos')">
+          <span class="mini-label">备忘</span>
+          <span class="mini-num">{{ totalMemoCount }}</span>
+        </button>
+        <span class="mini-divider" aria-hidden="true" />
+        <button type="button" class="mini-half" @click="emit('openClipboard')">
+          <span class="mini-label">剪贴板</span>
+          <span class="mini-num">{{ totalClipboardCount }}</span>
         </button>
       </div>
     </div>
+
+    <!-- Bento 5: Pinned Quick Counters (only shown when user pins counters, or compact jump) -->
+    <section v-if="pinnedCounters.length > 0" class="bento-counters" aria-label="快捷积累计数">
+      <div class="zone-header-row">
+        <div class="zone-header">积累打卡</div>
+        <button type="button" class="zone-link" @click="emit('openCounters')">管理 ›</button>
+      </div>
+      <div class="counter-chip-grid">
+        <button
+          v-for="c in pinnedCounters"
+          :key="c.id"
+          type="button"
+          class="counter-chip"
+          :title="`点击 +1（今日 ${currentTodayCount(c)}${c.dailyGoal ? `/${c.dailyGoal}` : ''} · 累计 ${c.total} ${c.unit}）`"
+          @click="triggerPixelBurstFromEvent($event, 'accent', 5); incrementCounter(c.id)"
+        >
+          <span class="counter-chip-name">{{ c.name }}</span>
+          <span class="counter-chip-meta">
+            <span class="counter-chip-total">{{ c.total }}</span>
+            <span class="counter-chip-plus">+1</span>
+          </span>
+        </button>
+      </div>
+    </section>
   </div>
 </template>
 
@@ -539,13 +711,19 @@ function handleDoneTask(taskId: string, event?: MouseEvent) {
 .home-page {
   display: flex;
   flex-direction: column;
+  flex: 1 1 0;
+  min-height: 0;
   gap: 10px;
-  padding: 10px 12px 12px;
-  height: 100%;
+  padding: 10px 12px 16px;
   overflow-y: auto;
+  overscroll-behavior: contain;
   background: transparent;
   color: var(--v2-ink);
   font-family: var(--font-ui);
+}
+
+.home-page > * {
+  flex-shrink: 0;
 }
 
 .home-page::-webkit-scrollbar {
@@ -559,24 +737,23 @@ function handleDoneTask(taskId: string, event?: MouseEvent) {
   border-radius: 2px;
 }
 
-/* ===== V2 计时英雄区（Liquid Focus） ===== */
+/* ===== Bento 1: Focus Hero × Live Companion ===== */
 .focus-hero {
   position: relative;
   flex-shrink: 0;
-  padding: 15px 16px 12px;
+  padding: 13px 14px 12px;
   border-radius: 16px;
-  border: 1px solid var(--v2-line);
+  border: 1px solid var(--v2-line-soft);
   background:
-    radial-gradient(ellipse at 82% 14%, var(--v2-glow), transparent 64%),
+    radial-gradient(ellipse at 86% 10%, var(--v2-glow), transparent 62%),
     var(--v2-surface);
   box-shadow:
     inset 0 1px 0 var(--v2-specular),
-    0 8px 20px var(--v2-shadow);
+    0 6px 18px var(--v2-shadow);
   color: var(--v2-ink);
   transition: background 420ms ease, border-color 360ms ease, box-shadow 360ms ease;
 }
 
-/* 像素×玻璃 专注进行中微角标取景框（仅计时运行时点亮） */
 .focus-hero::before,
 .focus-hero::after {
   content: '';
@@ -625,13 +802,22 @@ function handleDoneTask(taskId: string, event?: MouseEvent) {
   color: var(--v2-break);
 }
 
+.hero-top-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
 .hero-eyebrow {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 6px;
   color: var(--v2-secondary);
   font-size: 11px;
   min-width: 0;
+  flex: 1;
 }
 
 .hero-subtask {
@@ -664,24 +850,98 @@ function handleDoneTask(taskId: string, event?: MouseEvent) {
   50% { transform: scale(1.22); opacity: 0.72; }
 }
 
-.focus-hero h1 {
-  margin: 8px 0 12px;
+.hero-companion-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px 3px 5px;
+  border-radius: 9px;
+  border: 1px solid var(--v2-line-soft);
+  background: var(--ui-well);
   color: var(--v2-ink);
-  font-size: 17px;
+  font-size: 10.5px;
+  font-family: inherit;
+  cursor: pointer;
+  flex-shrink: 0;
+  max-width: 58%;
+  transition: background-color 150ms ease, border-color 150ms ease;
+}
+
+.hero-companion-pill:hover {
+  background: var(--ui-hover);
+  border-color: color-mix(in srgb, var(--v2-accent) 32%, var(--v2-line));
+}
+
+.companion-sprite-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.companion-sprite {
+  display: block;
+  width: 17px;
+  height: 17px;
+  flex-shrink: 0;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+  animation: home-companion-breath 2.8s steps(2, end) infinite;
+}
+
+.hero-companion-pill.is-reacting .companion-sprite {
+  animation: home-companion-hop 0.42s steps(2, end) 2;
+}
+
+.hero-companion-pill:hover .companion-sprite {
+  animation: none;
+  transform: translateY(-1px);
+}
+
+@keyframes home-companion-breath {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-1px); }
+}
+
+@keyframes home-companion-hop {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-3px); }
+}
+
+.companion-name {
   font-weight: 600;
+  color: var(--v2-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.companion-meter {
+  color: var(--v2-accent);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  flex-shrink: 0;
+}
+
+.focus-hero h1 {
+  margin: 7px 0 9px;
+  color: var(--v2-ink);
+  font-size: 15.5px;
+  font-weight: 620;
   line-height: 1.3;
-  letter-spacing: -0.3px;
+  letter-spacing: -0.2px;
   overflow-wrap: anywhere;
   display: -webkit-box;
   -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
+  -webkit-line-clamp: 1;
   overflow: hidden;
 }
 
 .hero-clock {
   display: flex;
   justify-content: center;
-  margin-bottom: 12px;
+  margin-bottom: 10px;
   color: var(--v2-accent);
 }
 
@@ -691,7 +951,7 @@ function handleDoneTask(taskId: string, event?: MouseEvent) {
   justify-content: center;
   gap: 3px;
   height: 4px;
-  margin: 0 0 10px;
+  margin: 0 0 8px;
 }
 
 .pixel-progress i {
@@ -704,13 +964,7 @@ function handleDoneTask(taskId: string, event?: MouseEvent) {
 
 .pixel-progress i.filled {
   background: var(--v2-accent);
-  box-shadow: inset 0 1px 0 color-mix(in srgb, #fff 28%, transparent);
-}
-
-.focus-hero.is-running .pixel-progress i.filled {
-  box-shadow:
-    inset 0 1px 0 color-mix(in srgb, #fff 36%, transparent),
-    inset 0 -1px 0 color-mix(in srgb, #000 22%, transparent);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, #fff 24%, transparent);
 }
 
 .focus-hero.is-running .pixel-progress i.is-head {
@@ -731,7 +985,7 @@ function handleDoneTask(taskId: string, event?: MouseEvent) {
   display: flex;
   justify-content: space-between;
   gap: 8px;
-  margin-bottom: 10px;
+  margin-bottom: 9px;
   color: var(--v2-secondary);
   font-size: 11px;
   font-variant-numeric: tabular-nums;
@@ -739,12 +993,12 @@ function handleDoneTask(taskId: string, event?: MouseEvent) {
 
 .hero-actions {
   display: flex;
-  gap: 8px;
+  gap: 7px;
 }
 
 .hero-actions button {
-  min-height: 34px;
-  padding: 6px 12px;
+  min-height: 32px;
+  padding: 5px 11px;
   border: 1px solid transparent;
   border-radius: 9px;
   background: var(--ui-well);
@@ -752,7 +1006,7 @@ function handleDoneTask(taskId: string, event?: MouseEvent) {
   font-size: 12px;
   font-family: inherit;
   cursor: pointer;
-  transition: background 240ms ease, color 220ms ease, filter 220ms ease, border-color 240ms ease, transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition: background 200ms ease, color 180ms ease, filter 180ms ease, border-color 180ms ease, transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .hero-actions .primary-action {
@@ -761,9 +1015,9 @@ function handleDoneTask(taskId: string, event?: MouseEvent) {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
-  border-radius: 7px;
-  border-color: color-mix(in srgb, #000 20%, var(--btn-fill));
+  gap: 7px;
+  border-radius: 8px;
+  border-color: color-mix(in srgb, #000 16%, var(--btn-fill));
   background-color: var(--btn-fill);
   background-image: var(--pixel-dither-coarse);
   box-shadow: var(--pixel-bevel);
@@ -777,7 +1031,7 @@ function handleDoneTask(taskId: string, event?: MouseEvent) {
 }
 
 .hero-actions .primary-action:active:not(:disabled) {
-  transform: translate3d(0, 2px, 0);
+  transform: translate3d(0, 1.5px, 0);
   box-shadow: var(--pixel-bevel-pressed);
 }
 
@@ -795,106 +1049,198 @@ function handleDoneTask(taskId: string, event?: MouseEvent) {
 
 .hero-actions .quiet-action:hover {
   background: var(--ui-hover);
-  border-color: color-mix(in srgb, var(--v2-accent) 32%, var(--v2-line));
+  border-color: color-mix(in srgb, var(--v2-accent) 30%, var(--v2-line));
   color: var(--v2-ink);
 }
 
-.hero-actions .quiet-action:active {
-  transform: translate3d(0, 1px, 0);
-  box-shadow: var(--pixel-keycap-pressed);
+/* ===== Bento 2: 2-Column Live Telemetry ===== */
+.bento-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  flex-shrink: 0;
 }
 
-/* Hero Companion Micro-Bar */
-.hero-companion {
-  margin-top: 10px;
-  padding: 6px 8px;
-  width: 100%;
+.bento-tile {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+  padding: 10px 11px;
+  border-radius: 13px;
+  border: 1px solid var(--v2-line-soft);
+  background: var(--v2-surface);
+  box-shadow: inset 0 1px 0 var(--v2-specular);
+  color: var(--v2-ink);
+  text-align: left;
+  font-family: inherit;
+  cursor: pointer;
+  transition: border-color 180ms ease, background-color 180ms ease, transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.bento-tile:hover {
+  border-color: color-mix(in srgb, var(--v2-accent) 26%, var(--v2-line));
+  transform: translate3d(0, -1px, 0);
+}
+
+.bento-tile:active {
+  transform: translate3d(0, 0, 0) scale(0.985);
+}
+
+.bento-tile.has-unread,
+.bento-tile.is-playing {
+  background:
+    radial-gradient(ellipse at 92% 8%, var(--v2-glow), transparent 68%),
+    var(--v2-surface);
+  border-color: color-mix(in srgb, var(--v2-accent) 24%, var(--v2-line));
+}
+
+.bento-tile-head {
   display: flex;
   align-items: center;
-  gap: 7px;
-  border-radius: 9px;
-  border: 1px solid var(--v2-line);
-  background: var(--ui-well);
-  color: var(--v2-ink);
-  font-size: 11px;
-  font-family: inherit;
-  text-align: left;
-  cursor: pointer;
-  transition: background 140ms ease, border-color 140ms ease;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
 }
 
-.hero-companion:hover {
-  background: var(--ui-hover);
-  border-color: var(--v2-accent);
-}
-
-.companion-sprite-wrap {
-  position: relative;
+.bento-kicker {
   display: inline-flex;
   align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-}
-
-.companion-sprite {
-  display: block;
-  width: 18px;
-  height: 18px;
-  flex-shrink: 0;
-  image-rendering: pixelated;
-  image-rendering: crisp-edges;
-  animation: home-companion-breath 2.8s steps(2, end) infinite;
-}
-
-.hero-companion.is-reacting .companion-sprite {
-  animation: home-companion-hop 0.42s steps(2, end) 2;
-}
-
-.hero-companion:hover .companion-sprite {
-  animation: none;
-  transform: translateY(-1px);
-}
-
-@keyframes home-companion-breath {
-  0%, 100% { transform: translateY(0); }
-  50% { transform: translateY(-1px); }
-}
-
-@keyframes home-companion-hop {
-  0%, 100% { transform: translateY(0); }
-  50% { transform: translateY(-3px); }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .companion-sprite {
-    animation: none;
-  }
-}
-
-.companion-name {
+  gap: 5px;
+  font-size: 11px;
   font-weight: 600;
-  color: var(--v2-ink);
-}
-
-.companion-stage {
-  color: var(--v2-muted);
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  color: var(--v2-secondary);
   white-space: nowrap;
 }
 
-.companion-meter {
+.bento-kicker svg {
   color: var(--v2-accent);
-  font-variant-numeric: tabular-nums;
-  font-weight: 500;
   flex-shrink: 0;
 }
 
-/* ===== Focus Queue ===== */
+.bento-pill {
+  padding: 1px 6px;
+  border-radius: 5px;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1.45;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.bento-pill.accent {
+  background: var(--v2-accent-soft);
+  color: var(--v2-accent);
+}
+
+.bento-pill.quiet {
+  background: var(--ui-well);
+  color: var(--v2-muted);
+}
+
+.bento-tile-main {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--v2-ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  line-height: 1.35;
+}
+
+.bento-tile-sub {
+  font-size: 10.5px;
+  color: var(--v2-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  line-height: 1.3;
+}
+
+.bento-radio-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.bento-radio-copy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.bento-radio-toggle {
+  width: 28px;
+  height: 28px;
+  flex-shrink: 0;
+  border-radius: 8px;
+  border: 1px solid var(--v2-line);
+  background: var(--ui-well);
+  color: var(--v2-secondary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease;
+}
+
+.bento-radio-toggle:hover {
+  background: var(--ui-hover);
+  border-color: color-mix(in srgb, var(--v2-accent) 34%, var(--v2-line));
+  color: var(--v2-ink);
+}
+
+.bento-radio-toggle.playing {
+  background: var(--v2-accent-soft);
+  border-color: color-mix(in srgb, var(--v2-accent) 38%, transparent);
+  color: var(--v2-accent);
+}
+
+.bento-eq {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 11px;
+}
+
+.bento-eq i {
+  display: block;
+  width: 3px;
+  height: 11px;
+  background: var(--v2-accent);
+  animation: bento-eq-bounce 1.05s steps(2, end) infinite;
+}
+
+.bento-eq i:nth-child(2) {
+  animation-delay: -0.32s;
+}
+
+.bento-eq i:nth-child(3) {
+  animation-delay: -0.64s;
+}
+
+@keyframes bento-eq-bounce {
+  0%, 100% { clip-path: inset(60% 0 0); }
+  50% { clip-path: inset(0); }
+}
+
+/* ===== Bento 3: Focus Queue + Quick Capture ===== */
 .focus-zone {
   flex-shrink: 0;
+}
+
+.zone-header-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
 }
 
 .zone-header {
@@ -903,9 +1249,9 @@ function handleDoneTask(taskId: string, event?: MouseEvent) {
   gap: 6px;
   font-size: 11px;
   color: var(--v2-secondary);
-  margin-bottom: 6px;
+  margin-bottom: 0;
   font-weight: 600;
-  letter-spacing: 0.4px;
+  letter-spacing: 0.3px;
 }
 
 .zone-header::before {
@@ -918,15 +1264,33 @@ function handleDoneTask(taskId: string, event?: MouseEvent) {
   flex-shrink: 0;
 }
 
+.zone-link {
+  border: 0;
+  background: transparent;
+  padding: 2px 4px;
+  border-radius: 5px;
+  color: var(--v2-muted);
+  font-family: inherit;
+  font-size: 10.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: color 140ms ease, background-color 140ms ease;
+}
+
+.zone-link:hover {
+  color: var(--v2-accent);
+  background: var(--ui-hover);
+}
+
 .focus-container {
   background: var(--v2-surface);
-  border: 1px solid var(--v2-line);
+  border: 1px solid var(--v2-line-soft);
   border-radius: 13px;
   box-shadow: inset 0 1px 0 var(--v2-specular);
-  padding: 5px;
+  padding: 6px;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 5px;
   overflow: hidden;
 }
 
@@ -934,11 +1298,10 @@ function handleDoneTask(taskId: string, event?: MouseEvent) {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 9px 10px;
+  padding: 8px 9px;
   border-radius: 9px;
-  background-color: var(--ui-well);
-  background-image: var(--pixel-dot-grid);
-  border: 1px dashed color-mix(in srgb, var(--v2-line) 85%, transparent);
+  background: var(--ui-well);
+  border: 1px dashed var(--v2-line);
 }
 
 .focus-empty-pip {
@@ -951,23 +1314,21 @@ function handleDoneTask(taskId: string, event?: MouseEvent) {
 }
 
 .focus-empty-text {
-  font-size: 11.5px;
+  font-size: 11px;
   color: var(--v2-secondary);
-  line-height: 1.5;
+  line-height: 1.45;
 }
 
 .focus-kbd {
   display: inline-block;
-  padding: 0 5px;
+  padding: 0 4px;
   margin: 0 1px;
   border-radius: 4px;
   border: 1px solid var(--v2-line);
   background: var(--v2-surface);
-  box-shadow: var(--pixel-keycap);
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 9.5px;
   color: var(--v2-ink);
-  vertical-align: baseline;
 }
 
 .pixel-vanish-leave-active {
@@ -995,22 +1356,22 @@ function handleDoneTask(taskId: string, event?: MouseEvent) {
 }
 
 .focus-task-item {
-  padding: 7px 9px;
-  border-radius: 10px;
+  padding: 6px 8px;
+  border-radius: 9px;
   background: var(--ui-well);
-  border: 1px solid color-mix(in srgb, var(--v2-line) 75%, transparent);
+  border: 1px solid transparent;
   transition: background 160ms ease, border-color 160ms ease;
 }
 
 .focus-task-item:hover {
-  border-color: color-mix(in srgb, var(--v2-accent) 28%, var(--v2-line));
+  border-color: color-mix(in srgb, var(--v2-accent) 24%, var(--v2-line));
 }
 
 .focus-task-item.is-running {
-  background-color: color-mix(in srgb, var(--active-color) 11%, var(--v2-surface));
-  background-image: repeating-conic-gradient(color-mix(in srgb, var(--active-color) 7%, transparent) 0% 25%, transparent 0% 50%);
+  background-color: color-mix(in srgb, var(--active-color) 10%, var(--v2-surface));
+  background-image: repeating-conic-gradient(color-mix(in srgb, var(--active-color) 6%, transparent) 0% 25%, transparent 0% 50%);
   background-size: 6px 6px;
-  border-color: color-mix(in srgb, var(--active-color) 38%, var(--v2-line));
+  border-color: color-mix(in srgb, var(--active-color) 32%, var(--v2-line));
 }
 
 .task-row {
@@ -1031,7 +1392,6 @@ function handleDoneTask(taskId: string, event?: MouseEvent) {
 
 .running-dot.paused {
   opacity: 0.45;
-  box-shadow: none;
   animation: none;
 }
 
@@ -1050,10 +1410,6 @@ function handleDoneTask(taskId: string, event?: MouseEvent) {
 .check-circle:hover {
   border-color: var(--v2-accent);
   background: var(--v2-accent-soft);
-}
-
-.check-circle:active {
-  transform: translate3d(0, 1px, 0);
 }
 
 .task-title {
@@ -1094,11 +1450,6 @@ function handleDoneTask(taskId: string, event?: MouseEvent) {
   cursor: pointer;
   flex-shrink: 0;
   transition: background 140ms ease, border-color 140ms ease, transform 120ms ease;
-}
-
-.queue-btn:active {
-  transform: translate3d(0, 1px, 0);
-  box-shadow: var(--pixel-keycap-pressed);
 }
 
 .queue-btn.icon-only {
@@ -1146,9 +1497,8 @@ function handleDoneTask(taskId: string, event?: MouseEvent) {
   height: 24px;
   padding: 0;
   border-radius: 6px;
-  border: 1px solid color-mix(in srgb, var(--v2-accent) 32%, transparent);
+  border: 1px solid color-mix(in srgb, var(--v2-accent) 28%, transparent);
   background: var(--v2-accent-soft);
-  box-shadow: var(--pixel-keycap);
   color: var(--v2-accent);
   font-size: 10px;
   cursor: pointer;
@@ -1162,14 +1512,9 @@ function handleDoneTask(taskId: string, event?: MouseEvent) {
 .start-btn:hover {
   background-color: var(--v2-accent);
   background-image: var(--pixel-dither);
-  border-color: color-mix(in srgb, #000 18%, var(--v2-accent));
+  border-color: color-mix(in srgb, #000 16%, var(--v2-accent));
   box-shadow: var(--pixel-bevel-sm);
   color: var(--v2-on-accent);
-}
-
-.start-btn:active {
-  transform: translate3d(0, 1px, 0);
-  box-shadow: var(--pixel-bevel-pressed);
 }
 
 .task-group-badge {
@@ -1192,16 +1537,14 @@ function handleDoneTask(taskId: string, event?: MouseEvent) {
   flex-shrink: 0;
 }
 
-/* ===== Quick-add Zone ===== */
-.quick-add-zone {
-  flex-shrink: 0;
-  margin-top: auto;
-}
-
-.quick-add-row {
+/* Docked Quick Capture inside Core Focus Bento */
+.quick-add-dock {
   display: flex;
   align-items: center;
   gap: 6px;
+  padding-top: 5px;
+  margin-top: 1px;
+  border-top: 1px solid var(--v2-line-soft);
 }
 
 .quick-add-search {
@@ -1209,18 +1552,17 @@ function handleDoneTask(taskId: string, event?: MouseEvent) {
   min-width: 0;
   display: flex;
   align-items: center;
-  gap: 8px;
-  height: 36px;
-  padding: 0 10px;
-  background: var(--v2-surface);
-  border: 1px solid var(--v2-line);
-  border-radius: 9px;
-  box-shadow: var(--pixel-lcd-well);
-  transition: border-color 140ms ease, background 140ms ease;
+  gap: 7px;
+  height: 32px;
+  padding: 0 9px;
+  background: var(--ui-well);
+  border: 1px solid var(--v2-line-soft);
+  border-radius: 8px;
+  transition: border-color 140ms ease, background-color 140ms ease;
 }
 
 .quick-add-search:focus-within {
-  border-color: var(--v2-accent);
+  border-color: color-mix(in srgb, var(--v2-accent) 48%, transparent);
   background: var(--v2-popover);
 }
 
@@ -1238,7 +1580,7 @@ function handleDoneTask(taskId: string, event?: MouseEvent) {
   outline: none;
   background: transparent;
   color: var(--v2-ink);
-  font-size: 12px;
+  font-size: 11.5px;
   font-family: inherit;
 }
 
@@ -1252,37 +1594,204 @@ function handleDoneTask(taskId: string, event?: MouseEvent) {
   justify-content: center;
   gap: 4px;
   flex-shrink: 0;
-  height: 36px;
-  padding: 0 11px;
-  border-radius: 9px;
-  border: 1px solid color-mix(in srgb, var(--v2-accent) 34%, transparent);
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid color-mix(in srgb, var(--v2-accent) 28%, transparent);
   background: var(--v2-accent-soft);
-  box-shadow: var(--pixel-keycap);
   color: var(--v2-accent);
   font-size: 11px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   font-family: inherit;
   cursor: pointer;
-  transition: background 140ms ease, color 140ms ease, opacity 140ms ease, box-shadow 140ms ease, transform 120ms ease;
+  transition: background 140ms ease, color 140ms ease, opacity 140ms ease, transform 120ms ease;
 }
 
 .quick-add-btn:hover:not(:disabled) {
   background-color: var(--v2-accent);
   background-image: var(--pixel-dither);
-  border-color: color-mix(in srgb, #000 18%, var(--v2-accent));
+  border-color: color-mix(in srgb, #000 16%, var(--v2-accent));
   box-shadow: var(--pixel-bevel-sm);
   color: var(--v2-on-accent);
-}
-
-.quick-add-btn:active:not(:disabled) {
-  transform: translate3d(0, 1px, 0);
-  box-shadow: var(--pixel-bevel-pressed);
 }
 
 .quick-add-btn:disabled {
   opacity: 0.4;
   cursor: default;
+}
+
+/* ===== Bento 4: Compact Today's Pulse ===== */
+.bento-mini-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.bento-mini {
+  min-width: 0;
+  border-radius: 12px;
+  border: 1px solid var(--v2-line-soft);
+  background: var(--v2-surface);
+  box-shadow: inset 0 1px 0 var(--v2-specular);
+  color: var(--v2-ink);
+  font-family: inherit;
+}
+
+.bento-stats-mini {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 4px;
+  padding: 9px 11px;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 160ms ease, transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.bento-stats-mini:hover {
+  border-color: color-mix(in srgb, var(--v2-accent) 26%, var(--v2-line));
+  transform: translate3d(0, -1px, 0);
+}
+
+.mini-label {
+  font-size: 10.5px;
+  font-weight: 500;
+  color: var(--v2-muted);
+  line-height: 1.2;
+}
+
+.mini-metrics {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+  color: var(--v2-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.mini-sep {
+  color: var(--v2-muted);
+  font-size: 10px;
+}
+
+.mini-pomo {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--v2-secondary);
+}
+
+.bento-workspace-mini {
+  display: flex;
+  align-items: stretch;
+  overflow: hidden;
+}
+
+.mini-half {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  padding: 8px 6px;
+  border: 0;
+  background: transparent;
+  color: var(--v2-ink);
+  font-family: inherit;
+  cursor: pointer;
+  transition: background-color 150ms ease, color 150ms ease;
+}
+
+.mini-half:hover {
+  background: var(--ui-hover);
+}
+
+.mini-half:hover .mini-num {
+  color: var(--v2-accent);
+}
+
+.mini-num {
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+  color: var(--v2-ink);
+}
+
+.mini-divider {
+  width: 1px;
+  align-self: stretch;
+  margin: 8px 0;
+  background: var(--v2-line-soft);
+}
+
+.bento-counters {
+  flex-shrink: 0;
+}
+
+.counter-chip-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.counter-chip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+  padding: 7px 9px;
+  border-radius: 10px;
+  border: 1px solid var(--v2-line-soft);
+  background: var(--v2-surface);
+  box-shadow: inset 0 1px 0 var(--v2-specular);
+  color: var(--v2-ink);
+  font-family: inherit;
+  cursor: pointer;
+  transition: border-color 150ms ease, transform 160ms ease;
+}
+
+.counter-chip:hover {
+  border-color: color-mix(in srgb, var(--v2-accent) 34%, var(--v2-line));
+  transform: translate3d(0, -1px, 0);
+}
+
+.counter-chip:active {
+  transform: translate3d(0, 0, 0) scale(0.97);
+}
+
+.counter-chip-name {
+  font-size: 11.5px;
+  font-weight: 550;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.counter-chip-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.counter-chip-total {
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--v2-secondary);
+}
+
+.counter-chip-plus {
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: var(--v2-accent-soft);
+  color: var(--v2-accent);
+  font-size: 10px;
+  font-weight: 700;
 }
 
 @media (max-width: 399px) {
@@ -1291,15 +1800,9 @@ function handleDoneTask(taskId: string, event?: MouseEvent) {
   }
 }
 
-@media (max-width: 389px) {
-  .hero-companion {
-    gap: 5px;
-  }
-}
-
 @media (max-width: 349px) {
   .focus-hero {
-    padding: 13px 12px 10px;
+    padding: 12px 11px 10px;
   }
 
   .pixel-progress {
@@ -1312,6 +1815,18 @@ function handleDoneTask(taskId: string, event?: MouseEvent) {
 
   .task-timer {
     display: none;
+  }
+
+  .bento-grid,
+  .bento-mini-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .companion-sprite,
+  .bento-eq i {
+    animation: none;
   }
 }
 </style>

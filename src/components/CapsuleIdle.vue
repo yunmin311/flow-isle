@@ -14,9 +14,15 @@ const { state } = useIslandState();
 
 installCompanionReactionListener();
 
-const props = defineProps<{ radioPlaying?: boolean }>();
+const props = defineProps<{
+    radioPlaying?: boolean;
+    radioStationName?: string | null;
+    unreadCount?: number;
+}>();
 
 const isAlert = computed(() => state.value === "alert");
+const showMediaLine = computed(() => Boolean(props.radioPlaying && props.radioStationName));
+const hasUnread = computed(() => (props.unreadCount ?? 0) > 0);
 
 const DEFAULT_MOTTOS = [
     "深呼吸，然后开始",
@@ -173,7 +179,14 @@ onUnmounted(() => {
 
         <div class="idle-center">
             <Transition name="carousel" mode="out-in">
-                <div v-if="currentItem" :key="currentItem.key" class="carousel-line">
+                <div v-if="showMediaLine" key="radio-live" class="carousel-line is-media">
+                    <span class="media-badge" aria-hidden="true">♪</span>
+                    <span
+                        class="truncate flex-1 text-[var(--capsule-text)]"
+                        :style="{ fontSize: `calc(12px * var(--island-scale, 1))`, fontWeight: 550 }"
+                    >{{ props.radioStationName }}</span>
+                </div>
+                <div v-else-if="currentItem" :key="currentItem.key" class="carousel-line">
                     <template v-if="currentItem.type === 'task'">
                         <span
                             v-if="currentItem.pomodoroCount && currentItem.pomodoroCount > 0"
@@ -204,6 +217,14 @@ onUnmounted(() => {
                 <span class="wave-bar" />
                 <span class="wave-bar" />
             </div>
+            <span
+                v-if="hasUnread"
+                class="idle-unread-pill"
+                :aria-label="`${props.unreadCount} 条未读消息`"
+            >
+                <i class="unread-dot" aria-hidden="true" />
+                <span>{{ (props.unreadCount ?? 0) > 99 ? "99+" : props.unreadCount }}</span>
+            </span>
             <svg
                 class="idle-clock"
                 :width="clockPixels.width"
@@ -293,11 +314,40 @@ onUnmounted(() => {
     min-width: 0;
 }
 
+.media-badge {
+    font-size: calc(11px * var(--island-scale, 1));
+    line-height: 1;
+    color: var(--v2-accent);
+    flex-shrink: 0;
+}
+
 .idle-right {
     display: flex;
     align-items: center;
     flex-shrink: 0;
     gap: calc(6px * var(--island-scale, 1));
+}
+
+.idle-unread-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: calc(3px * var(--island-scale, 1));
+    padding: calc(1px * var(--island-scale, 1)) calc(5px * var(--island-scale, 1));
+    border-radius: 999px;
+    background: var(--v2-accent-soft);
+    color: var(--v2-accent);
+    font-size: calc(10px * var(--island-scale, 1));
+    font-weight: 700;
+    line-height: 1.3;
+    font-variant-numeric: tabular-nums;
+}
+
+.unread-dot {
+    display: block;
+    width: calc(4px * var(--island-scale, 1));
+    height: calc(4px * var(--island-scale, 1));
+    border-radius: 1px;
+    background: var(--v2-accent);
 }
 
 .pomodoro-pixels {

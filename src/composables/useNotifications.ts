@@ -4,7 +4,7 @@ import { emitTo, listen } from '@tauri-apps/api/event'
 import { readTextFile, writeTextFile, mkdir, BaseDirectory } from '@tauri-apps/plugin-fs'
 import { shouldMirrorSystemNotification, rememberSystemNotificationSource, useSettings } from './useSettings'
 import { useTimer } from './useTimer'
-import { isTransientSocialNotification } from '../utils/notificationSources'
+import { isTransientSocialNotification, isRedundantScreenshotToast } from '../utils/notificationSources'
 
 function notifyCompanionReaction(kind: 'mail' | 'notif') {
   if (typeof window !== 'undefined' && typeof CustomEvent !== 'undefined') {
@@ -427,6 +427,7 @@ export function useNotifications() {
     // Windows 通知中心的系统通知镜像
     void listen<SystemNotificationPayload>('system-notification', ({ payload }) => {
       if (!payload) return
+      if (isRedundantScreenshotToast(payload.app, payload.aumid, payload.title, payload.body)) return
       rememberSystemNotificationSource(payload.app, payload.aumid)
       if (shouldMirrorSystemNotification(payload.app, payload.aumid)) {
         recordMissedSystem(payload)

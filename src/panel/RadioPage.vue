@@ -1,8 +1,11 @@
 <script setup lang="ts">
-import { computed, ref, nextTick, onDeactivated } from 'vue'
-import { useRadio, CATEGORY_LABELS, type StationCategory, type RadioStation } from '../composables/useRadio'
+import { computed, ref, watch, onDeactivated } from 'vue'
+import { useRadio, type StationCategory, type RadioStation } from '../composables/useRadio'
 import { triggerPixelBurstFromEvent } from '../utils/pixelSpark'
+import BackButton from './BackButton.vue'
 import StatNumber from '../components/StatNumber.vue'
+
+const emit = defineEmits<{ back: [] }>()
 
 const {
   stations, currentStation, playing, loading, error, clearError, volume,
@@ -15,6 +18,55 @@ onDeactivated(() => {
   clearError()
   importMsg.value = null
 })
+
+const SHORT_CATEGORY_LABELS: Record<StationCategory, string> = {
+  focus: '专注',
+  ambient: '氛围',
+  lofi: 'Lo-Fi',
+  jazz: '爵士',
+  custom: '导入',
+}
+
+const CATEGORY_ORDER: StationCategory[] = ['focus', 'ambient', 'lofi', 'jazz', 'custom']
+
+const activeCategory = ref<StationCategory>(currentStation.value?.category ?? 'focus')
+const showImportDrawer = ref(false)
+
+watch(currentStation, (station) => {
+  if (station && station.category !== activeCategory.value) {
+    activeCategory.value = station.category
+  }
+})
+
+const customCount = computed(() => stations.value.filter(s => s.category === 'custom').length)
+
+const categoryTabs = computed(() =>
+  CATEGORY_ORDER.map(id => ({
+    id,
+    label: SHORT_CATEGORY_LABELS[id],
+    count: stations.value.filter(s => s.category === id).length,
+  })),
+)
+
+const activeCategoryStations = computed(() =>
+  stations.value.filter(s => s.category === activeCategory.value),
+)
+
+function stepStation(delta: -1 | 1) {
+  const list = stations.value
+  if (!list.length) return
+  const idx = currentStation.value
+    ? list.findIndex(s => s.id === currentStation.value?.id)
+    : -1
+  const nextIdx = idx < 0
+    ? (delta > 0 ? 0 : list.length - 1)
+    : (idx + delta + list.length) % list.length
+  const target = list[nextIdx]
+  if (target) {
+    activeCategory.value = target.category
+    switchStation(target.id)
+  }
+}
 
 const isLocalMedia = computed(() => {
   const station = currentStation.value
@@ -82,17 +134,6 @@ function commitRename(station: RadioStation) {
   }
 }
 
-const stationsByCategory = computed(() => {
-  const grouped = new Map<StationCategory, RadioStation[]>()
-  stations.value.forEach(station => {
-    if (!grouped.has(station.category)) {
-      grouped.set(station.category, [])
-    }
-    grouped.get(station.category)!.push(station)
-  })
-  return grouped
-})
-
 // ---- 导入外部歌单 / 视频链接（只播音频） ----
 
 const importUrl = ref('')
@@ -109,6 +150,7 @@ async function doImportUrl() {
     const n = await importFromUrl(url)
     importMsg.value = `已导入 ${n} 个条目`
     importUrl.value = ''
+    activeCategory.value = 'custom'
   } catch (e) {
     importMsg.value = typeof e === 'string' ? e : (e as Error).message || '导入失败'
   } finally {
@@ -126,6 +168,7 @@ async function doImportFile(event: Event) {
   try {
     const n = await importFromFile(file)
     importMsg.value = `已导入 ${n} 个条目`
+    activeCategory.value = 'custom'
   } catch (e) {
     importMsg.value = typeof e === 'string' ? e : (e as Error).message || '导入失败'
   } finally {
@@ -138,29 +181,50 @@ function removeStation(id: string, event: Event) {
   removeCustomStation(id)
 }
 
-const scrollContainer = ref<HTMLElement | null>(null)
-const showScrollToPlaying = ref(false)
 const SPECTRUM_BARS = [42, 76, 58, 92, 66, 84, 52, 96, 70, 82, 48, 64]
-
-function handleScroll() {
-  if (!scrollContainer.value) return
-  // 滚动超过 50px 时显示快速定位按钮
-  showScrollToPlaying.value = scrollContainer.value.scrollTop > 50
-}
-
-async function scrollToPlaying() {
-  if (!currentStation.value) return
-  await nextTick()
-  const activeItem = document.querySelector('.station-item.active')
-  if (activeItem) {
-    activeItem.scrollIntoView({ behavior: 'smooth', block: 'center' })
-  }
-}
 </script>
 
 <template>
   <div class="radio-page">
-    <!-- Now Playing (Fixed) -->
+    <!-- Slim Top Bar -->
+    <div class="radio-top-bar">
+      <BackButton @click="emit('back')" />
+      <span class="radio-heading">专注电台</span>
+      <div class="tuner-steppers" role="group" aria-label="快速切台">
+        <button type="button" class="step-btn" title="上一台" aria-label="上一台" @click="stepStation(-1)">‹</button>
+        <button type="button" class="step-btn" title="下一台" aria-label="下一台" @click="stepStation(1)">›</button>
+      </div>
+      <button
+        type="button"
+        class="import-toggle-btn"
+        :class="{ active: showImportDrawer }"
+        @click="showImportDrawer = !showImportDrawer"
+      >
+        {{ showImportDrawer ? '收起' : '+ 导入' }}
+      </button>
+    </div>
+
+    <!-- Collapsible Import Bar -->
+    <Transition name="drawer-pop">
+      <div v-if="showImportDrawer" class="import-bar">
+        <input
+          v-model="importUrl"
+          class="import-input"
+          type="text"
+          placeholder="粘贴音频直链 / M3U / B站·YouTube 链接…"
+          :disabled="importing"
+          @keydown.enter="doImportUrl"
+        />
+        <button type="button" class="import-btn" :disabled="importing || !importUrl.trim()" @click="doImportUrl">
+          {{ importing ? '解析中' : '导入' }}
+        </button>
+        <button type="button" class="import-btn ghost" :disabled="importing" @click="fileInput?.click()">文件</button>
+        <input ref="fileInput" type="file" accept=".m3u,.m3u8,.pls,.txt" hidden @change="doImportFile" />
+        <div v-if="importMsg" class="import-msg">{{ importMsg }}</div>
+      </div>
+    </Transition>
+
+    <!-- Restored Custom Top Player (Fixed) -->
     <div class="now-playing">
       <section class="radio-content" :class="{ 'is-playing': playing, 'is-loading': loading }" aria-label="专注电台播放器">
         <div class="radio-eyebrow">
@@ -210,6 +274,7 @@ async function scrollToPlaying() {
               max="100"
               :value="volume"
               :style="{ '--volume': `${volume}%` }"
+              aria-label="电台音量"
               @input="setVolume(Number(($event.target as HTMLInputElement).value))"
             />
             <span class="vol-value"><StatNumber :value="volume" :size="16" inline /></span>
@@ -259,133 +324,122 @@ async function scrollToPlaying() {
       </section>
     </div>
 
-    <!-- Scrollable Content -->
-    <div class="station-list-wrapper" ref="scrollContainer" @scroll="handleScroll">
-      <!-- 导入外部歌单 / 视频链接 -->
-      <div class="import-bar glass-panel">
-        <input
-          v-model="importUrl"
-          class="import-input"
-          type="text"
-          placeholder="粘贴音频直链 / M3U 歌单 / 视频·合集链接（只播音频）"
-          @keydown.enter="doImportUrl"
-        />
-        <button class="import-btn" :disabled="importing || !importUrl.trim()" @click="doImportUrl">
-          {{ importing ? '导入中…' : '导入' }}
-        </button>
-        <button class="import-btn ghost" :disabled="importing" @click="fileInput?.click()">文件</button>
-        <input ref="fileInput" type="file" accept=".m3u,.m3u8,.pls,.txt" hidden @change="doImportFile" />
-        <div v-if="importMsg" class="import-msg">{{ importMsg }}</div>
-      </div>
+    <!-- Compact Single-Screen Category Switcher (No Endless List!) -->
+    <div class="channel-tabs" role="tablist" aria-label="电台频段">
+      <button
+        v-for="tab in categoryTabs"
+        :key="tab.id"
+        type="button"
+        role="tab"
+        class="channel-tab"
+        :class="{ active: activeCategory === tab.id }"
+        :aria-selected="activeCategory === tab.id"
+        @click="activeCategory = tab.id"
+      >
+        <span>{{ tab.label }}</span>
+        <span v-if="tab.id === 'custom' && customCount > 0" class="tab-badge">{{ customCount }}</span>
+      </button>
+    </div>
 
-      <!-- Station List by Category -->
-      <div v-for="[category, categoryStations] in stationsByCategory" :key="category" class="category-section">
-        <div class="category-title">{{ CATEGORY_LABELS[category] }}</div>
-        <div class="station-list">
-          <button
-            v-for="station in categoryStations"
-            :key="station.id"
-            class="station-item"
-            :class="{ active: currentStation?.id === station.id }"
-            @click="switchStation(station.id)"
-          >
-            <div class="item-icon">
-              <!-- Code Radio -->
-              <svg v-if="station.icon === 'code'" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="square" stroke-linejoin="miter">
-                <polyline points="5.5 4.5 2.25 8 5.5 11.5" />
-                <polyline points="10.5 4.5 13.75 8 10.5 11.5" />
-                <line x1="9" y1="3.75" x2="7" y2="12.25" />
-              </svg>
-              <!-- Groove Salad -->
-              <svg v-else-if="station.icon === 'wave'" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="square">
-                <line x1="3.25" y1="9.5" x2="3.25" y2="13" opacity="0.75" />
-                <line x1="6.5" y1="6" x2="6.5" y2="13" />
-                <line x1="9.75" y1="3" x2="9.75" y2="13" />
-                <line x1="13" y1="7.5" x2="13" y2="13" opacity="0.8" />
-              </svg>
-              <!-- Drone Zone -->
-              <svg v-else-if="station.icon === 'drone'" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45">
-                <circle cx="8" cy="8" r="1.4" fill="currentColor" stroke="none" />
-                <circle cx="8" cy="8" r="3.8" opacity="0.75" />
-                <circle cx="8" cy="8" r="6.2" opacity="0.38" />
-              </svg>
-              <!-- Deep Space One -->
-              <svg v-else-if="station.icon === 'planet'" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
-                <circle cx="8" cy="8" r="3.6" />
-                <ellipse cx="8" cy="8" rx="6.6" ry="2.1" transform="rotate(-22 8 8)" opacity="0.75" />
-              </svg>
-              <!-- Space Station -->
-              <svg v-else-if="station.icon === 'star'" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="miter">
-                <path d="M8 2l1.6 4.4L14 8l-4.4 1.6L8 14l-1.6-4.4L2 8l4.4-1.6Z" />
-              </svg>
-              <!-- Ambient Pill -->
-              <svg v-else-if="station.icon === 'pill'" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.55">
-                <rect x="2.25" y="5" width="11.5" height="6" rx="3" />
-                <line x1="8" y1="5" x2="8" y2="11" />
-              </svg>
-              <!-- Lo-Fi / Coffee -->
-              <svg v-else-if="station.icon === 'coffee'" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="square">
-                <path d="M3 5.5h7.5v4.75a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5.5z" />
-                <path d="M10.5 6.75h1.75a1.5 1.5 0 0 1 0 3H10.5" />
-                <path d="M5.25 2.75v1M8.25 2.75v1" opacity="0.7" />
-              </svg>
-              <!-- Jazz -->
-              <svg v-else-if="station.icon === 'jazz'" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="square">
-                <path d="M6 11.75V4l7-1.25v7.5" />
-                <circle cx="4.75" cy="11.75" r="1.5" />
-                <circle cx="11.75" cy="10.25" r="1.5" />
-              </svg>
-              <!-- Secret Agent -->
-              <svg v-else-if="station.icon === 'spy'" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="square">
-                <circle cx="7" cy="7" r="4.25" />
-                <line x1="10.25" y1="10.25" x2="13.75" y2="13.75" />
-              </svg>
-              <!-- DEF CON -->
-              <svg v-else-if="station.icon === 'hacker'" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="square" stroke-linejoin="miter">
-                <rect x="2" y="3" width="12" height="8.75" rx="1" />
-                <polyline points="4.5 6 6.5 7.5 4.5 9" />
-                <line x1="8" y1="9" x2="11" y2="9" />
-                <line x1="5.5" y1="13.5" x2="10.5" y2="13.5" />
-              </svg>
-              <!-- 导入条目 -->
-              <svg v-else-if="station.icon === 'link'" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="square">
-                <path d="M6.75 10.5H4.75a2.5 2.5 0 0 1 0-5h2" />
-                <path d="M9.25 5.5h2a2.5 2.5 0 0 1 0 5h-2" />
-                <line x1="5.75" y1="8" x2="10.25" y2="8" />
-              </svg>
-              <!-- 本地音乐 -->
-              <svg v-else-if="station.icon === 'folder'" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="square">
-                <path d="M2.25 4a1.25 1.25 0 0 1 1.25-1.25h3l1.5 1.5h4.5a1.25 1.25 0 0 1 1.25 1.25v6.25a1.25 1.25 0 0 1-1.25 1.25h-9a1.25 1.25 0 0 1-1.25-1.25V4z" />
-              </svg>
-              <div v-if="currentStation?.id === station.id && playing" class="playing-indicator">
-                <span /><span /><span />
-              </div>
+    <!-- Focused Channel Deck (2-4 stations per tab — zero clutter) -->
+    <div class="station-list-wrapper">
+      <div v-if="activeCategoryStations.length > 0" class="station-list">
+        <button
+          v-for="station in activeCategoryStations"
+          :key="station.id"
+          type="button"
+          class="station-item"
+          :class="{ active: currentStation?.id === station.id }"
+          @click="switchStation(station.id)"
+        >
+          <div class="item-icon">
+            <svg v-if="station.icon === 'code'" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="square" stroke-linejoin="miter">
+              <polyline points="5.5 4.5 2.25 8 5.5 11.5" />
+              <polyline points="10.5 4.5 13.75 8 10.5 11.5" />
+              <line x1="9" y1="3.75" x2="7" y2="12.25" />
+            </svg>
+            <svg v-else-if="station.icon === 'wave'" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="square">
+              <line x1="3.25" y1="9.5" x2="3.25" y2="13" opacity="0.75" />
+              <line x1="6.5" y1="6" x2="6.5" y2="13" />
+              <line x1="9.75" y1="3" x2="9.75" y2="13" />
+              <line x1="13" y1="7.5" x2="13" y2="13" opacity="0.8" />
+            </svg>
+            <svg v-else-if="station.icon === 'drone'" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45">
+              <circle cx="8" cy="8" r="1.4" fill="currentColor" stroke="none" />
+              <circle cx="8" cy="8" r="3.8" opacity="0.75" />
+              <circle cx="8" cy="8" r="6.2" opacity="0.38" />
+            </svg>
+            <svg v-else-if="station.icon === 'planet'" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
+              <circle cx="8" cy="8" r="3.6" />
+              <ellipse cx="8" cy="8" rx="6.6" ry="2.1" transform="rotate(-22 8 8)" opacity="0.75" />
+            </svg>
+            <svg v-else-if="station.icon === 'star'" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="miter">
+              <path d="M8 2l1.6 4.4L14 8l-4.4 1.6L8 14l-1.6-4.4L2 8l4.4-1.6Z" />
+            </svg>
+            <svg v-else-if="station.icon === 'pill'" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.55">
+              <rect x="2.25" y="5" width="11.5" height="6" rx="3" />
+              <line x1="8" y1="5" x2="8" y2="11" />
+            </svg>
+            <svg v-else-if="station.icon === 'coffee'" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="square">
+              <path d="M3 5.5h7.5v4.75a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5.5z" />
+              <path d="M10.5 6.75h1.75a1.5 1.5 0 0 1 0 3H10.5" />
+              <path d="M5.25 2.75v1M8.25 2.75v1" opacity="0.7" />
+            </svg>
+            <svg v-else-if="station.icon === 'jazz'" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="square">
+              <path d="M6 11.75V4l7-1.25v7.5" />
+              <circle cx="4.75" cy="11.75" r="1.5" />
+              <circle cx="11.75" cy="10.25" r="1.5" />
+            </svg>
+            <svg v-else-if="station.icon === 'spy'" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="square">
+              <circle cx="7" cy="7" r="4.25" />
+              <line x1="10.25" y1="10.25" x2="13.75" y2="13.75" />
+            </svg>
+            <svg v-else-if="station.icon === 'hacker'" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="square" stroke-linejoin="miter">
+              <rect x="2" y="3" width="12" height="8.75" rx="1" />
+              <polyline points="4.5 6 6.5 7.5 4.5 9" />
+              <line x1="8" y1="9" x2="11" y2="9" />
+              <line x1="5.5" y1="13.5" x2="10.5" y2="13.5" />
+            </svg>
+            <svg v-else-if="station.icon === 'link'" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="square">
+              <path d="M6.75 10.5H4.75a2.5 2.5 0 0 1 0-5h2" />
+              <path d="M9.25 5.5h2a2.5 2.5 0 0 1 0 5h-2" />
+              <line x1="5.75" y1="8" x2="10.25" y2="8" />
+            </svg>
+            <svg v-else viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="square">
+              <path d="M2.25 4a1.25 1.25 0 0 1 1.25-1.25h3l1.5 1.5h4.5a1.25 1.25 0 0 1 1.25 1.25v6.25a1.25 1.25 0 0 1-1.25 1.25h-9a1.25 1.25 0 0 1-1.25-1.25V4z" />
+            </svg>
+            <div v-if="currentStation?.id === station.id && playing" class="playing-indicator">
+              <span /><span /><span />
             </div>
-            <div class="item-content">
-              <div class="item-header">
-                <input
-                  v-if="station.category === 'custom' && renamingId === station.id"
-                  v-model="renamingValue"
-                  class="rename-input"
-                  @keydown.enter="commitRename(station)"
-                  @blur="commitRename(station)"
-                />
-                <div
-                  v-else
-                  class="item-name"
-                  :style="station.category === 'custom' ? 'cursor: text' : ''"
-                  @dblclick="station.category === 'custom' && startRename(station, $event)"
-                >
-                  {{ station.name }}
-                </div>
-                <div class="item-tags">
-                  <span v-for="tag in station.tags.slice(0, 2)" :key="tag" class="tag">{{ tag }}</span>
-                </div>
+          </div>
+
+          <div class="item-content">
+            <div class="item-header">
+              <input
+                v-if="station.category === 'custom' && renamingId === station.id"
+                v-model="renamingValue"
+                class="rename-input"
+                @click.stop
+                @keydown.enter.stop="commitRename(station)"
+                @keydown.escape.stop="renamingId = ''"
+                @blur="commitRename(station)"
+              />
+              <div
+                v-else
+                class="item-name"
+                :style="station.category === 'custom' ? 'cursor: text' : ''"
+                @dblclick="station.category === 'custom' && startRename(station, $event)"
+              >
+                {{ station.name }}
               </div>
-              <div class="item-desc">{{ station.description }}</div>
+              <span v-if="station.keyword" class="tag">{{ station.keyword }}</span>
             </div>
+            <div class="item-desc">{{ station.description }}</div>
+          </div>
+
+          <div v-if="station.category === 'custom' && renamingId !== station.id" class="custom-actions">
             <button
-              v-if="station.category === 'custom' && renamingId !== station.id"
+              type="button"
               class="item-rename"
               title="重命名（双击名称也可）"
               @click="startRename(station, $event)"
@@ -396,7 +450,7 @@ async function scrollToPlaying() {
               </svg>
             </button>
             <button
-              v-if="station.category === 'custom' && renamingId !== station.id"
+              type="button"
               class="item-remove"
               title="删除"
               @click="removeStation(station.id, $event)"
@@ -405,25 +459,17 @@ async function scrollToPlaying() {
                 <path d="M18 6 6 18M6 6l12 12" />
               </svg>
             </button>
-          </button>
-        </div>
+          </div>
+        </button>
+      </div>
+
+      <!-- Empty Custom Tab CTA -->
+      <div v-else class="custom-empty">
+        <p class="custom-empty-title">还没有导入外部音频或歌单</p>
+        <p class="custom-empty-sub">支持音频直链、M3U/PLS 歌单，以及 B 站 / YouTube 音频提取</p>
+        <button type="button" class="custom-empty-btn" @click="showImportDrawer = true">+ 立即导入</button>
       </div>
     </div>
-
-    <!-- Scroll to Playing Button -->
-    <transition name="fade-scale">
-      <button
-        v-if="showScrollToPlaying && currentStation"
-        class="scroll-to-playing-btn"
-        @click="scrollToPlaying"
-        title="定位到当前播放"
-      >
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <circle cx="12" cy="12" r="10" />
-          <path d="M12 8v8M8 12h8" />
-        </svg>
-      </button>
-    </transition>
   </div>
 </template>
 
@@ -431,66 +477,129 @@ async function scrollToPlaying() {
 @reference "../styles.css";
 
 .radio-page {
-  flex: 1;
+  flex: 1 1 0;
   display: flex;
   flex-direction: column;
-  gap: 0;
-  padding: 0;
-  height: 100%;
+  gap: 8px;
+  padding: 8px 12px 10px;
   min-height: 0;
   overflow: hidden;
   position: relative;
+  color: var(--v2-ink);
+  font-family: var(--font-ui);
 }
 
-.now-playing {
-  position: sticky;
-  top: 0;
-  z-index: 10;
-  background: transparent;
-  border-bottom: 1px solid var(--v2-line);;
-  padding: 8px 12px;
-}
-
-.import-bar {
-  margin: 8px 10px 0;
-  padding: 7px 8px;
-  display: grid;
-  grid-template-columns: 1fr auto auto;
-  gap: 4px;
+.radio-top-bar {
+  display: flex;
   align-items: center;
-  border-radius: 10px;
-  position: relative;
+  gap: 7px;
+  flex-shrink: 0;
+}
+
+.radio-heading {
+  flex: 1;
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--v2-ink);
+}
+
+.tuner-steppers {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 8px;
+  border: 1px solid var(--v2-line-soft);
+  background: var(--ui-well);
+  overflow: hidden;
+}
+
+.step-btn {
+  width: 24px;
+  height: 24px;
+  border: 0;
+  background: transparent;
+  color: var(--v2-secondary);
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.step-btn + .step-btn {
+  border-left: 1px solid var(--v2-line-soft);
+}
+
+.step-btn:hover {
+  background: var(--ui-hover);
+  color: var(--v2-ink);
+}
+
+.import-toggle-btn {
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 8px;
+  border: 1px solid var(--v2-line-soft);
+  background: var(--ui-well);
+  color: var(--v2-secondary);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 550;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+
+.import-toggle-btn:hover,
+.import-toggle-btn.active {
+  background: var(--v2-accent-soft);
+  border-color: color-mix(in srgb, var(--v2-accent) 32%, transparent);
+  color: var(--v2-accent);
+}
+
+/* Collapsible Import Bar */
+.import-bar {
+  padding: 7px 8px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  align-items: center;
+  border-radius: 11px;
+  background: var(--v2-surface);
+  border: 1px solid var(--v2-line-soft);
+  flex-shrink: 0;
 }
 
 .import-input {
-  grid-column: 1 / -1;
-  width: 100%;
+  flex: 1 1 160px;
+  min-width: 0;
+  height: 28px;
   box-sizing: border-box;
-  border: 1px solid var(--v2-line);
+  border: 1px solid var(--v2-line-soft);
   background: var(--ui-well);
-  border-radius: 8px;
+  border-radius: 7px;
   color: var(--v2-ink);
-  font-size: 10.5px;
-  line-height: 1.35;
-  padding: 6px 8px;
+  font-size: 11px;
+  padding: 0 8px;
   outline: none;
 }
 
 .import-input:focus {
-  border-color: var(--v2-muted);
-  background: var(--ui-well);
+  border-color: color-mix(in srgb, var(--v2-accent) 46%, var(--v2-line));
 }
 
 .import-btn {
-  border: 1px solid var(--v2-line);
+  height: 28px;
+  border: 1px solid var(--v2-line-soft);
   background: var(--ui-well);
   color: var(--v2-ink);
   border-radius: 7px;
-  font-size: 10.5px;
-  font-weight: 500;
-  padding: 5px 10px;
+  font-size: 11px;
+  font-weight: 550;
+  padding: 0 9px;
   cursor: pointer;
-  transition: background-color 180ms ease, border-color 180ms ease, color 180ms ease, box-shadow 180ms ease;
+  flex-shrink: 0;
+  transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease;
 }
 
 .import-btn:not(.ghost):not(:disabled) {
@@ -517,87 +626,29 @@ async function scrollToPlaying() {
 }
 
 .import-msg {
-  grid-column: 1 / -1;
-  font-size: 10px;
+  width: 100%;
+  font-size: 10.5px;
   color: var(--v2-secondary);
 }
 
-.item-rename {
-  display: none;
-  border: none;
-  background: transparent;
-  color: var(--v2-muted);
-  width: 20px;
-  height: 20px;
-  padding: 2px;
-  border-radius: 5px;
-  cursor: pointer;
+/* ===== Restored Custom Player (ef6c41b) ===== */
+.now-playing {
   flex-shrink: 0;
-}
-
-.item-rename svg,
-.item-remove svg {
-  width: 12px;
-  height: 12px;
-}
-
-.station-item:hover .item-rename {
-  display: block;
-}
-
-.item-rename:hover {
-  color: #7cc4ff;
-  background: rgba(124, 196, 255, 0.12);
-}
-
-.rename-input {
-  flex: 1;
-  min-width: 0;
-  border: 1px solid var(--v2-line);;
-  background: var(--ui-well);
-  border-radius: 6px;
-  color: inherit;
-  font-size: 12px;
-  padding: 2px 6px;
-  outline: none;
-}
-
-.item-remove {
-  align-self: center;
-  display: none;
-  border: none;
-  background: transparent;
-  color: var(--v2-muted);
-  width: 20px;
-  height: 20px;
-  padding: 2px;
-  border-radius: 5px;
-  cursor: pointer;
-  flex-shrink: 0;
-}
-
-.station-item:hover .item-remove {
-  display: block;
-}
-
-.item-remove:hover {
-  color: #f87171;
-  background: rgba(248, 113, 113, 0.12);
 }
 
 .radio-content {
   position: relative;
   border-radius: 16px;
-  padding: 15px 16px 13px;
+  padding: 12px 14px 11px;
   display: flex;
   flex-direction: column;
-  gap: 11px;
+  gap: 9px;
   background:
     radial-gradient(ellipse at 82% 14%, var(--v2-glow), transparent 64%),
     var(--v2-surface);
   box-shadow:
     inset 0 1px 0 var(--v2-specular),
-    0 8px 20px var(--v2-shadow);
+    0 6px 18px var(--v2-shadow);
   border: 1px solid var(--v2-line);
   transition: background 360ms ease, border-color 280ms ease, box-shadow 280ms ease;
 }
@@ -657,104 +708,24 @@ async function scrollToPlaying() {
   display: flex;
   flex-direction: column;
   gap: 2px;
+  min-width: 0;
 }
 
 .station-name {
   font-size: 16px;
   font-weight: 600;
   color: var(--v2-ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .station-desc {
-  font-size: 12px;
+  font-size: 11.5px;
   color: var(--v2-muted);
-}
-
-.radio-deck-screen {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 10px;
-  height: 36px;
-  padding: 6px 9px;
-  border-radius: 10px;
-  background-color: var(--ui-well);
-  background-image: var(--pixel-dot-grid);
-  border: 1px solid var(--v2-line);
-  box-shadow: var(--pixel-lcd-well);
-}
-
-.spectrum-bars {
-  flex: 1;
-  min-width: 0;
-  height: 100%;
-  display: grid;
-  grid-template-columns: repeat(12, minmax(0, 1fr));
-  align-items: end;
-  gap: 3px;
-}
-
-.spectrum-bar {
-  height: 4px;
-  border-radius: 1px;
-  background: color-mix(in srgb, var(--v2-accent) 30%, var(--v2-line));
-  transition: height 200ms steps(3, end), background 220ms ease;
-}
-
-.radio-deck-screen.active .spectrum-bar {
-  height: var(--peak, 68%);
-  background-color: var(--v2-accent);
-  background-image: repeating-linear-gradient(
-    to top,
-    var(--v2-accent) 0 3px,
-    transparent 3px 5px
-  );
-  animation: deck-spectrum 0.96s steps(4, end) infinite;
-  animation-delay: var(--delay, 0s);
-  transform-origin: bottom;
-}
-
-.radio-deck-screen.loading .spectrum-bar {
-  height: 42%;
-  background: var(--v2-alert);
-  animation: deck-spectrum 0.6s steps(3, end) infinite;
-  animation-delay: var(--delay, 0s);
-  transform-origin: bottom;
-}
-
-@keyframes deck-spectrum {
-  0%, 100% { transform: scaleY(0.32); }
-  50% { transform: scaleY(1); }
-}
-
-.deck-readout {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  justify-content: space-between;
-  height: 100%;
-  flex-shrink: 0;
-  font-variant-numeric: tabular-nums;
-}
-
-.deck-tag {
-  font-size: 8.5px;
-  font-weight: 700;
-  letter-spacing: 0.1em;
-  color: var(--v2-accent);
-  line-height: 1;
-}
-
-.deck-state {
-  font-size: 9px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  color: var(--v2-muted);
-  line-height: 1;
-}
-
-.radio-deck-screen.active .deck-state {
-  color: var(--v2-accent);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .player-controls {
@@ -763,7 +734,128 @@ async function scrollToPlaying() {
   gap: 12px;
 }
 
-/* Timeline: local / imported audio progress, live stream indicator */
+.play-btn {
+  width: 44px;
+  height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--v2-surface);
+  border: 1px solid var(--v2-line);
+  border-radius: 11px;
+  box-shadow: var(--pixel-keycap);
+  color: var(--v2-ink);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 220ms ease, border-color 220ms ease, transform 180ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 180ms ease;
+  position: relative;
+  overflow: hidden;
+}
+
+.play-btn:hover:not(:disabled) {
+  border-color: var(--v2-accent);
+  color: var(--v2-accent);
+}
+
+.play-btn:active:not(:disabled) {
+  transform: translate3d(0, 2px, 0);
+  box-shadow: var(--pixel-keycap-pressed);
+}
+
+.play-btn.is-playing {
+  background-color: var(--focus-color);
+  background-image: var(--pixel-dither-coarse);
+  border-color: color-mix(in srgb, #000 20%, var(--focus-color));
+  color: var(--v2-on-accent);
+  box-shadow: var(--pixel-bevel);
+}
+
+.play-btn.is-playing:hover:not(:disabled) {
+  filter: brightness(1.06);
+  color: var(--v2-on-accent);
+}
+
+.play-btn.is-playing:active:not(:disabled) {
+  transform: translate3d(0, 2px, 0);
+  box-shadow: var(--pixel-bevel-pressed);
+}
+
+.play-btn:disabled {
+  opacity: 0.3;
+  cursor: not-allowed;
+}
+
+.play-btn svg {
+  width: 19px;
+  height: 19px;
+  position: relative;
+  z-index: 1;
+}
+
+.volume-row {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+
+.vol-icon {
+  width: 16px;
+  height: 16px;
+  color: var(--v2-secondary);
+  flex-shrink: 0;
+  image-rendering: pixelated;
+}
+
+.volume-slider {
+  flex: 1;
+  min-width: 0;
+  -webkit-appearance: none;
+  appearance: none;
+  height: 6px;
+  background-image:
+    repeating-linear-gradient(
+      90deg,
+      transparent 0 10px,
+      var(--v2-surface) 10px 13px
+    ),
+    linear-gradient(
+      90deg,
+      var(--v2-accent) 0 var(--volume, 0%),
+      color-mix(in srgb, var(--v2-ink) 12%, transparent) var(--volume, 0%) 100%
+    );
+  border-radius: 2px;
+  outline: none;
+  cursor: pointer;
+}
+
+.volume-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 10px;
+  height: 14px;
+  background: var(--v2-accent);
+  border: 1px solid color-mix(in srgb, #000 18%, var(--v2-accent));
+  border-radius: 2px;
+  cursor: pointer;
+  box-shadow: var(--pixel-bevel-sm);
+  transition: transform 0.16s ease, filter 0.16s ease;
+}
+
+.volume-slider::-webkit-slider-thumb:hover {
+  transform: scale(1.08);
+  filter: brightness(1.08);
+}
+
+.vol-value {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  color: var(--v2-secondary);
+  min-width: 26px;
+  flex-shrink: 0;
+}
+
 .timeline {
   display: flex;
   align-items: center;
@@ -865,117 +957,97 @@ async function scrollToPlaying() {
   letter-spacing: 0.08em;
 }
 
-.live-bars {
-  display: flex;
-  align-items: flex-end;
-  gap: 2px;
-  height: 12px;
-  flex: 1;
-}
-
-.live-bars span {
-  width: 3px;
-  height: 100%;
-  border-radius: 1px;
-  background: color-mix(in srgb, var(--v2-accent) 78%, transparent);
-  animation: live-bar 0.9s steps(4, end) infinite;
-  transform-origin: bottom;
-}
-
-.live-bars span:nth-child(2) {
-  animation-delay: 0.15s;
-}
-
-.live-bars span:nth-child(3) {
-  animation-delay: 0.3s;
-}
-
-.live-bars span:nth-child(4) {
-  animation-delay: 0.45s;
-}
-
-.live-bars.paused span {
-  animation-play-state: paused;
-  opacity: 0.4;
-}
-
-@keyframes live-bar {
-  0%, 100% { transform: scaleY(0.35); }
-  50% { transform: scaleY(1); }
-}
-
 .live-hint {
   flex-shrink: 0;
   font-size: 9px;
   color: var(--v2-muted);
 }
 
-.play-btn {
-  width: 48px;
-  height: 48px;
+.radio-deck-screen {
   display: flex;
-  align-items: center;
-  justify-content: center;
-  background: var(--v2-surface);
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 10px;
+  height: 32px;
+  padding: 5px 9px;
+  border-radius: 10px;
+  background-color: var(--ui-well);
+  background-image: var(--pixel-dot-grid);
   border: 1px solid var(--v2-line);
-  border-radius: 11px;
-  box-shadow: var(--pixel-keycap);
-  color: var(--v2-ink);
-  cursor: pointer;
+  box-shadow: var(--pixel-lcd-well);
+}
+
+.spectrum-bars {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  align-items: end;
+  gap: 3px;
+}
+
+.spectrum-bar {
+  height: 4px;
+  border-radius: 1px;
+  background: color-mix(in srgb, var(--v2-accent) 30%, var(--v2-line));
+  transition: height 200ms steps(3, end), background 220ms ease;
+}
+
+.radio-deck-screen.active .spectrum-bar {
+  height: var(--peak, 68%);
+  background-color: var(--v2-accent);
+  background-image: repeating-linear-gradient(
+    to top,
+    var(--v2-accent) 0 3px,
+    transparent 3px 5px
+  );
+  animation: deck-spectrum 0.96s steps(4, end) infinite;
+  animation-delay: var(--delay, 0s);
+  transform-origin: bottom;
+}
+
+.radio-deck-screen.loading .spectrum-bar {
+  height: 42%;
+  background: var(--v2-alert);
+  animation: deck-spectrum 0.6s steps(3, end) infinite;
+  animation-delay: var(--delay, 0s);
+  transform-origin: bottom;
+}
+
+@keyframes deck-spectrum {
+  0%, 100% { transform: scaleY(0.32); }
+  50% { transform: scaleY(1); }
+}
+
+.deck-readout {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  justify-content: space-between;
+  height: 100%;
   flex-shrink: 0;
-  transition: background-color 220ms ease, border-color 220ms ease, transform 180ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 180ms ease;
-  position: relative;
-  overflow: hidden;
+  font-variant-numeric: tabular-nums;
 }
 
-.play-btn:hover {
-  border-color: var(--v2-accent);
+.deck-tag {
+  font-size: 8.5px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
   color: var(--v2-accent);
+  line-height: 1;
 }
 
-.play-btn:active:not(:disabled) {
-  transform: translate3d(0, 2px, 0);
-  box-shadow: var(--pixel-keycap-pressed);
+.deck-state {
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--v2-muted);
+  line-height: 1;
 }
 
-.play-btn.is-playing {
-  background-color: var(--focus-color);
-  background-image: var(--pixel-dither-coarse);
-  border-color: color-mix(in srgb, #000 20%, var(--focus-color));
-  color: var(--v2-on-accent);
-  box-shadow: var(--pixel-bevel);
-}
-
-.play-btn.is-playing:hover {
-  filter: brightness(1.06);
-}
-
-.play-btn.is-playing:active:not(:disabled) {
-  transform: translate3d(0, 2px, 0);
-  box-shadow: var(--pixel-bevel-pressed);
-}
-
-.play-btn:disabled {
-  opacity: 0.3;
-  cursor: not-allowed;
-  transform: none;
-}
-
-.play-btn:disabled:hover {
-  border-color: var(--v2-muted);
-  color: var(--v2-ink);
-  transform: none;
-}
-
-.play-btn:disabled::before {
-  opacity: 0;
-}
-
-.play-btn svg {
-  width: 20px;
-  height: 20px;
-  position: relative;
-  z-index: 1;
+.radio-deck-screen.active .deck-state {
+  color: var(--v2-accent);
 }
 
 .error-msg {
@@ -1009,121 +1081,83 @@ async function scrollToPlaying() {
   font-size: 13px;
   line-height: 1;
   cursor: pointer;
+}
+
+/* ===== Compact Tuner Tabs (Zero Overflow!) ===== */
+.channel-tabs {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 4px;
+  padding: 2px;
+  border-radius: 10px;
+  background: var(--ui-well);
+  border: 1px solid var(--v2-line-soft);
+  flex-shrink: 0;
+}
+
+.channel-tab {
+  height: 26px;
+  padding: 0 4px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--v2-muted);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  opacity: 0.72;
+  gap: 3px;
+  white-space: nowrap;
+  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
 }
 
-.error-dismiss:hover {
-  opacity: 1;
-  background: color-mix(in srgb, var(--v2-danger, #c44a3f) 14%, transparent);
+.channel-tab:hover {
+  color: var(--v2-ink);
 }
 
-.volume-row {
-  flex: 1;
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  min-width: 0;
+.channel-tab.active {
+  background: var(--v2-surface);
+  border-color: color-mix(in srgb, var(--v2-accent) 24%, var(--v2-line));
+  color: var(--v2-accent);
+  font-weight: 650;
+  box-shadow: var(--floating-pill-shadow);
 }
 
-.vol-icon {
-  width: 16px;
-  height: 16px;
-  color: var(--v2-secondary);
-  flex-shrink: 0;
-  image-rendering: pixelated;
-}
-
-.volume-slider {
-  flex: 1;
-  min-width: 0;
-  -webkit-appearance: none;
-  appearance: none;
-  height: 6px;
-  background-image:
-    repeating-linear-gradient(
-      90deg,
-      transparent 0 10px,
-      var(--v2-surface) 10px 13px
-    ),
-    linear-gradient(
-      90deg,
-      var(--v2-accent) 0 var(--volume, 0%),
-      color-mix(in srgb, var(--v2-ink) 12%, transparent) var(--volume, 0%) 100%
-    );
-  border-radius: 2px;
-  outline: none;
-  cursor: pointer;
-  position: relative;
-}
-
-.volume-slider::-webkit-slider-thumb {
-  -webkit-appearance: none;
-  width: 10px;
+.tab-badge {
+  padding: 0 4px;
   height: 14px;
-  background: var(--v2-accent);
-  border: 1px solid color-mix(in srgb, #000 18%, var(--v2-accent));
-  border-radius: 2px;
-  cursor: pointer;
-  box-shadow: var(--pixel-bevel-sm);
-  transition: transform 0.16s ease, filter 0.16s ease;
+  line-height: 14px;
+  border-radius: 4px;
+  background: var(--v2-accent-soft);
+  color: var(--v2-accent);
+  font-size: 9px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
 }
 
-.volume-slider::-webkit-slider-thumb:hover {
-  transform: scale(1.08);
-  filter: brightness(1.08);
-}
-
-.volume-slider::-webkit-slider-thumb:active {
-  transform: scale(1.04);
-}
-
-.vol-value {
-  display: inline-flex;
-  align-items: center;
-  justify-content: flex-end;
-  color: var(--v2-secondary);
-  min-width: 26px;
-  flex-shrink: 0;
-}
-
+/* ===== Focused Channel List ===== */
 .station-list-wrapper {
-  flex: 1;
+  flex: 1 1 0;
   min-height: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 8px 10px 16px;
   overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 1px 2px 10px 0;
 }
 
-.category-section {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
+.station-list-wrapper::-webkit-scrollbar {
+  width: 4px;
 }
 
-.category-title {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--v2-secondary);
-  padding-left: 2px;
-  letter-spacing: 0.3px;
+.station-list-wrapper::-webkit-scrollbar-track {
+  background: transparent;
 }
 
-.category-title::before {
-  content: '';
-  width: 5px;
-  height: 5px;
-  border-radius: 1px;
-  background: var(--v2-accent);
-  opacity: 0.72;
-  flex-shrink: 0;
+.station-list-wrapper::-webkit-scrollbar-thumb {
+  background: var(--ui-hover);
+  border-radius: 2px;
 }
 
 .station-list {
@@ -1133,53 +1167,53 @@ async function scrollToPlaying() {
 }
 
 .station-item {
+  flex-shrink: 0;
   display: flex;
   align-items: center;
   gap: 9px;
-  padding: 8px 10px;
+  padding: 7px 10px;
   background: var(--v2-surface);
-  border: 1px solid var(--v2-line);
+  border: 1px solid var(--v2-line-soft);
   border-radius: 11px;
   box-shadow: inset 0 1px 0 var(--v2-specular);
   cursor: pointer;
-  transition: background-color 180ms ease, border-color 180ms ease, transform 180ms cubic-bezier(0.22, 1, 0.36, 1), color 180ms ease;
+  transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease;
   color: var(--v2-secondary);
   text-align: left;
+  width: 100%;
 }
 
 .station-item:hover {
   background: color-mix(in srgb, var(--v2-accent) 5%, var(--v2-surface));
-  border-color: color-mix(in srgb, var(--v2-accent) 30%, var(--v2-line));
+  border-color: color-mix(in srgb, var(--v2-accent) 28%, var(--v2-line));
   color: var(--v2-ink);
 }
 
 .station-item.active {
-  background-color: color-mix(in srgb, var(--focus-color) 11%, var(--v2-surface));
-  background-image: repeating-conic-gradient(color-mix(in srgb, var(--focus-color) 8%, transparent) 0% 25%, transparent 0% 50%);
-  background-size: 6px 6px;
-  border-color: color-mix(in srgb, var(--focus-color) 42%, var(--v2-line));
+  background-color: color-mix(in srgb, var(--focus-color) 10%, var(--v2-surface));
+  border-color: color-mix(in srgb, var(--focus-color) 40%, var(--v2-line));
   box-shadow: inset 0 1px 0 var(--v2-specular), inset 3px 0 0 var(--focus-color);
   color: var(--v2-ink);
 }
 
 .item-icon {
   position: relative;
-  width: 32px;
-  height: 32px;
+  width: 30px;
+  height: 30px;
   display: flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
   background: var(--ui-well);
-  border: 1px solid var(--v2-line);
-  border-radius: 7px;
+  border: 1px solid var(--v2-line-soft);
+  border-radius: 8px;
   box-shadow: var(--pixel-keycap);
   color: var(--v2-secondary);
-  transition: background 180ms ease, border-color 180ms ease, color 180ms ease;
+  transition: background 160ms ease, border-color 160ms ease, color 160ms ease;
 }
 
 .station-item:hover .item-icon {
-  border-color: color-mix(in srgb, var(--v2-accent) 32%, var(--v2-line));
+  border-color: color-mix(in srgb, var(--v2-accent) 30%, var(--v2-line));
   color: var(--v2-accent);
 }
 
@@ -1192,8 +1226,8 @@ async function scrollToPlaying() {
 }
 
 .item-icon svg {
-  width: 16px;
-  height: 16px;
+  width: 15px;
+  height: 15px;
   image-rendering: pixelated;
 }
 
@@ -1209,25 +1243,14 @@ async function scrollToPlaying() {
 
 .playing-indicator span {
   width: 2px;
-  background: var(--focus-color);
+  background: var(--v2-on-accent);
   border-radius: 1px;
   animation: eq-bar 0.8s ease-in-out infinite;
 }
 
-.playing-indicator span:nth-child(1) {
-  height: 3px;
-  animation-delay: 0s;
-}
-
-.playing-indicator span:nth-child(2) {
-  height: 6px;
-  animation-delay: 0.15s;
-}
-
-.playing-indicator span:nth-child(3) {
-  height: 4px;
-  animation-delay: 0.3s;
-}
+.playing-indicator span:nth-child(1) { height: 3px; animation-delay: 0s; }
+.playing-indicator span:nth-child(2) { height: 6px; animation-delay: 0.15s; }
+.playing-indicator span:nth-child(3) { height: 4px; animation-delay: 0.3s; }
 
 @keyframes eq-bar {
   0%, 100% { height: 3px; }
@@ -1235,11 +1258,11 @@ async function scrollToPlaying() {
 }
 
 .item-content {
-  flex: 1;
+  flex: 1 1 0;
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 1px;
 }
 
 .item-header {
@@ -1259,103 +1282,136 @@ async function scrollToPlaying() {
   text-overflow: ellipsis;
 }
 
-.item-tags {
-  display: flex;
-  gap: 4px;
-  flex-shrink: 0;
-}
-
 .tag {
-  font-size: 8.5px;
-  font-weight: 500;
+  font-size: 9px;
+  font-weight: 550;
   padding: 1px 5px;
   background: var(--ui-well);
   border-radius: 4px;
   color: var(--v2-muted);
   white-space: nowrap;
-  transition: all 0.2s ease;
-}
-
-.station-item:hover .tag {
-  background: var(--ui-hover);
-  color: var(--v2-secondary);
+  flex-shrink: 0;
 }
 
 .station-item.active .tag {
-  background: color-mix(in srgb, var(--focus-color) 25%, transparent);
-  color: color-mix(in srgb, var(--focus-color) 80%, white);
+  background: var(--v2-accent-soft);
+  color: var(--v2-accent);
 }
 
 .item-desc {
   font-size: 10.5px;
   line-height: 1.3;
   color: var(--v2-muted);
+  white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  display: -webkit-box;
-  -webkit-line-clamp: 1;
-  -webkit-box-orient: vertical;
 }
 
 .station-item.active .item-desc {
   color: var(--v2-secondary);
 }
 
-.scroll-to-playing-btn {
-  position: absolute;
-  bottom: 18px;
-  right: 14px;
-  width: 36px;
-  height: 36px;
+.custom-actions {
   display: flex;
   align-items: center;
-  justify-content: center;
-  background-color: var(--focus-color);
-  background-image: var(--pixel-dither);
-  border: 1px solid color-mix(in srgb, #000 18%, var(--focus-color));
-  border-radius: 10px;
-  color: var(--v2-on-accent);
-  cursor: pointer;
-  box-shadow: var(--pixel-bevel-sm);
-  transition: all 0.2s ease;
-  z-index: 20;
+  gap: 2px;
+  flex-shrink: 0;
 }
 
-.scroll-to-playing-btn:hover {
-  transform: scale(1.08);
-  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.4), 0 0 0 1px rgba(255, 255, 255, 0.15);
-}
-
-.scroll-to-playing-btn:active {
-  transform: scale(0.95);
-}
-
-.scroll-to-playing-btn svg {
-  width: 18px;
-  height: 18px;
-}
-
-.fade-scale-enter-active,
-.fade-scale-leave-active {
-  transition: all 0.25s ease;
-}
-
-.fade-scale-enter-from,
-.fade-scale-leave-to {
-  opacity: 0;
-  transform: scale(0.8);
-}
-
-.station-list-wrapper::-webkit-scrollbar {
-  width: 4px;
-}
-
-.station-list-wrapper::-webkit-scrollbar-track {
+.item-rename,
+.item-remove {
+  border: 0;
   background: transparent;
+  color: var(--v2-muted);
+  width: 22px;
+  height: 22px;
+  padding: 3px;
+  border-radius: 5px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0.72;
+  transition: background-color 140ms ease, color 140ms ease, opacity 140ms ease;
 }
 
-.station-list-wrapper::-webkit-scrollbar-thumb {
-  background: var(--ui-hover);
-  border-radius: 2px;
+.item-rename svg,
+.item-remove svg {
+  width: 12px;
+  height: 12px;
+}
+
+.item-rename:hover {
+  opacity: 1;
+  color: var(--v2-accent);
+  background: var(--v2-accent-soft);
+}
+
+.item-remove:hover {
+  opacity: 1;
+  color: var(--v2-danger, #c44a3f);
+  background: color-mix(in srgb, var(--v2-danger, #c44a3f) 14%, transparent);
+}
+
+.rename-input {
+  flex: 1;
+  min-width: 0;
+  border: 1px solid var(--v2-line);
+  background: var(--ui-well);
+  border-radius: 6px;
+  color: inherit;
+  font-size: 12px;
+  padding: 1px 6px;
+  outline: none;
+}
+
+.custom-empty {
+  padding: 20px 14px;
+  border-radius: 12px;
+  border: 1px dashed var(--v2-line);
+  background: var(--v2-surface);
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+}
+
+.custom-empty-title {
+  margin: 0;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--v2-ink);
+}
+
+.custom-empty-sub {
+  margin: 0;
+  font-size: 11px;
+  color: var(--v2-muted);
+  line-height: 1.5;
+}
+
+.custom-empty-btn {
+  margin-top: 6px;
+  padding: 5px 12px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: var(--v2-accent);
+  color: var(--v2-on-accent);
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.drawer-pop-enter-active,
+.drawer-pop-leave-active {
+  transition: opacity 150ms ease, transform 150ms ease;
+}
+
+.drawer-pop-enter-from,
+.drawer-pop-leave-to {
+  opacity: 0;
+  transform: translateY(-4px);
 }
 </style>

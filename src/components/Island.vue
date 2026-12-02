@@ -4,7 +4,7 @@ import { emit, emitTo, listen } from "@tauri-apps/api/event";
 import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-shell";
 import { emailInboxUrl, formatEmailSourceTag } from "../utils/emailLinks";
-import { isTransientSocialNotification } from "../utils/notificationSources";
+import { isTransientSocialNotification, isRedundantScreenshotToast } from "../utils/notificationSources";
 import { useIslandState } from "../composables/useIslandState";
 import { useTimer, type NotificationType } from "../composables/useTimer";
 import { useSettings, shouldMirrorSystemNotification, type Settings } from "../composables/useSettings";
@@ -43,6 +43,7 @@ let unlistenSettings: (() => void) | null = null;
 let unlistenCompanion: (() => void) | null = null;
 let unlistenPanelMotion: (() => void) | null = null;
 let unlistenRadio: (() => void) | null = null;
+let unlistenTelemetry: (() => void) | null = null;
 let unlistenNotification: (() => void) | null = null;
 let unlistenSystemNotification: (() => void) | null = null;
 let unlistenScreenshotCaptured: (() => void) | null = null;
@@ -54,6 +55,9 @@ let activityTimer: ReturnType<typeof setInterval> | null = null;
 let panelStateTimer: ReturnType<typeof setInterval> | null = null;
 
 const radioPlaying = ref(false);
+const radioStationName = ref<string | null>(null);
+const unreadCount = ref(0);
+const visibleUnreadCount = computed(() => (externalNotificationsSilent.value ? 0 : unreadCount.value));
 const notificationType = ref<NotificationType>(null);
 const pendingFocusMissed = ref<FocusMissedSummary | null>(null);
 const focusMissedPeekAllowed = ref(false);
@@ -171,7 +175,7 @@ function onCapsuleClick() {
 }
 
 // 形变 / 缩放 / 通知后上报新矩形
-watch([showStrip, notificationType, systemPeek, () => settings.value.islandScale], () => {
+watch([showStrip, () => activeBaseWidth.value, notificationType, systemPeek, () => settings.value.islandScale], () => {
     nextTick(reportLayout);
 });
 
@@ -285,6 +289,7 @@ watch(externalNotificationsSilent, (silent) => {
 
 function enqueueSystemPeek(payload: SystemNotificationPayload) {
     void invoke("notification_delivery_metrics", { stage: "received", delayMs: Math.max(0, Date.now() - payload.created_ms) }).catch(() => {});
+    if (isRedundantScreenshotToast(payload.app, payload.aumid, payload.title, payload.body)) return;
     // 设置页的镜像总开关 / 来源屏蔽
     if (!shouldMirrorSystemNotification(payload.app, payload.aumid)) return;
     if (externalNotificationsSilent.value) return;
@@ -311,10 +316,10 @@ function enqueueScreenshotPeek(record: ScreenshotRecord) {
         key: `shot-${record.id}`,
         external: false,
         kind: 'screenshot',
-        app: '截图',
+        app: '剪贴板 · 截图',
         thumbnail: record.thumbnail,
-        title: '截图已收集',
-        body: `${record.width} × ${record.height} · 点击打开截图区`,
+        title: '截图已收入剪贴板',
+        body: `${record.width} × ${record.height} · 点击打开截图暂存`,
         receivedAt: Date.now(),
     });
 }
@@ -456,7 +461,7 @@ async function onSystemPeekOpen() {
 
     if (item.kind === "screenshot") {
         try {
-            await emitTo("panel", "open-notifications", { openSource: false });
+            await emitTo("panel", "open-clipboard", { tab: "images" });
         } finally {
             await invoke("show_panel", { focus: true });
         }
@@ -564,11 +569,19 @@ let countdownTimer: number | null = null;
 let countdownEndAt = 0;
 const ringPourFromStrip = ref(false);
 
-const BASE_WIDTH = 320;
+const BASE_WIDTH = 304;
 const BASE_HEIGHT = 35;
 const panelMotionState = ref<"idle" | "opening" | "closing">("idle");
 
-const capsuleWidth = computed(() => BASE_WIDTH * (settings.value.islandScale ?? 1));
+// 多态实时灵动岛宽度：静谧待机最纤巧，专注/电台/未读脉冲时自然舒展
+const activeBaseWidth = computed(() => {
+    if (state.value === "focus" || state.value === "break") return 336;
+    if (radioPlaying.value || visibleUnreadCount.value > 0) return 332;
+    if (state.value === "alert") return 314;
+    return BASE_WIDTH;
+});
+
+const capsuleWidth = computed(() => activeBaseWidth.value * (settings.value.islandScale ?? 1));
 const capsuleHeight = computed(() => BASE_HEIGHT * (settings.value.islandScale ?? 1));
 const capsuleRadius = computed(() => capsuleHeight.value / 2);
 // 刘海宽度：窗口与玻璃层必须严格贴合，杜绝外侧光晕
@@ -759,9 +772,16 @@ onMounted(async () => {
         }
     });
 
-    unlistenRadio = await listen<{ playing: boolean; stationId: string | null }>("radio-state-update", ({ payload }) => {
-        radioPlaying.value = payload.playing;
+    unlistenRadio = await listen<{ playing: boolean; stationId: string | null; stationName?: string | null }>("radio-state-update", ({ payload }) => {
+        radioPlaying.value = Boolean(payload?.playing);
+        radioStationName.value = payload?.stationName ?? null;
     });
+    emit("radio-state-request").catch(() => {});
+
+    unlistenTelemetry = await listen<{ unreadCount?: number }>("island-telemetry-update", ({ payload }) => {
+        unreadCount.value = Math.max(0, Number(payload?.unreadCount ?? 0));
+    });
+    emit("island-telemetry-request").catch(() => {});
 
     unlistenNotification = await listen<NotificationType>("notification-show", ({ payload }) => {
         notificationType.value = payload;
@@ -819,6 +839,7 @@ onUnmounted(() => {
     unlistenCompanion?.();
     unlistenPanelMotion?.();
     unlistenRadio?.();
+    unlistenTelemetry?.();
     unlistenNotification?.();
     unlistenSystemNotification?.();
     unlistenScreenshotCaptured?.();
@@ -856,6 +877,9 @@ onUnmounted(() => {
                             timer.phase.value === 'focus' && timer.running.value,
                         'ring-break':
                             timer.phase.value === 'break' && timer.running.value,
+                        'mode-media': radioPlaying && state === 'idle',
+                        'mode-alert': state === 'alert',
+                        'has-unread': visibleUnreadCount > 0 && state === 'idle',
                         'strip-mode': showStrip,
                     }"
                     :style="{
@@ -875,13 +899,26 @@ onUnmounted(() => {
                             :progress="stripProgress"
                             :color="stripColor"
                             :scale="settings.islandScale ?? 1"
+                            :radio-playing="radioPlaying"
+                            :unread-count="visibleUnreadCount"
                         />
                     </Transition>
                     <Transition name="capsule-body-morph">
                         <div v-if="!showStrip" class="capsule-body absolute inset-0">
                             <Transition name="island-phase">
-                                <CapsuleIdle v-if="state === 'idle' || state === 'alert'" key="idle" :radio-playing="radioPlaying" />
-                                <CapsuleFocus v-else-if="state === 'focus' || state === 'break'" key="focus" :radio-playing="radioPlaying" />
+                                <CapsuleIdle
+                                    v-if="state === 'idle' || state === 'alert'"
+                                    key="idle"
+                                    :radio-playing="radioPlaying"
+                                    :radio-station-name="radioStationName"
+                                    :unread-count="visibleUnreadCount"
+                                />
+                                <CapsuleFocus
+                                    v-else-if="state === 'focus' || state === 'break'"
+                                    key="focus"
+                                    :radio-playing="radioPlaying"
+                                    :unread-count="visibleUnreadCount"
+                                />
                             </Transition>
                             <svg class="progress-ring" :viewBox="`0 0 ${ringBoxWidth} ${ringBoxHeight}`" :style="{ width: `${ringBoxWidth}px`, height: `${ringBoxHeight}px` }" preserveAspectRatio="none" aria-hidden="true">
                                 <path
@@ -1021,14 +1058,12 @@ onUnmounted(() => {
 }
 
 .capsule-shell {
-    /* V2：主题玻璃壳，材质/环境光随六套主题变化 */
-    background: var(--island-shell-bg, var(--v2-shell));
-    border: 1px solid var(--v2-line);
-    box-shadow:
-        inset 0 1px 0 rgba(255, 255, 255, 0.2),
-        inset 0 -1px 0 var(--v2-shadow);
-    backdrop-filter: blur(16px) saturate(1.2);
-    -webkit-backdrop-filter: blur(16px) saturate(1.2);
+    /* V2：整体矿石玻璃壳，与面板共享主题氛围、材质边线与折光高光 */
+    background: var(--panel-ambient-bg), var(--island-shell-bg, var(--v2-shell));
+    border: 1px solid var(--panel-shell-border);
+    box-shadow: var(--island-shell-edge);
+    backdrop-filter: blur(16px) saturate(1.15);
+    -webkit-backdrop-filter: blur(16px) saturate(1.15);
     overflow: clip;
     transition:
         width 0.42s cubic-bezier(0.22, 1.06, 0.36, 1),
@@ -1037,6 +1072,15 @@ onUnmounted(() => {
         background 0.42s ease,
         border-color 0.36s ease;
     contain: layout style;
+}
+
+.capsule-shell.mode-media:not(.strip-mode),
+.capsule-shell.has-unread:not(.strip-mode) {
+    border-color: color-mix(in srgb, var(--v2-accent) 34%, var(--panel-shell-border));
+}
+
+.capsule-shell.mode-alert:not(.strip-mode) {
+    border-color: color-mix(in srgb, var(--v2-alert) 44%, var(--panel-shell-border));
 }
 
 .capsule-shell::after {

@@ -469,8 +469,9 @@ onBeforeUnmount(() => {
 .detail-page {
   display: flex;
   flex-direction: column;
+  flex: 1 1 0;
+  min-height: 0;
   width: 100%;
-  height: 100%;
   overflow: hidden;
   background: transparent;
   color: var(--v2-ink);
@@ -742,9 +743,9 @@ onBeforeUnmount(() => {
 }
 
 .timer-ctrl-btn.stop-btn:hover {
-  background: rgba(248, 113, 113, 0.15);
-  border-color: rgba(248, 113, 113, 0.3);
-  color: #f87171;
+  background: color-mix(in srgb, var(--v2-danger) 14%, transparent);
+  border-color: color-mix(in srgb, var(--v2-danger) 32%, transparent);
+  color: var(--v2-danger);
 }
 
 .play-btn {

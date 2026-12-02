@@ -19,7 +19,6 @@ import {
 import { useTasks } from '../composables/useTasks'
 import { emailInboxUrl, formatEmailSourceTag } from '../utils/emailLinks'
 import EmailReader from './EmailReader.vue'
-import ScreenshotShelf from './ScreenshotShelf.vue'
 import StatNumber from '../components/StatNumber.vue'
 import { triggerPixelBurstFromEvent, triggerPixelDissolveAtElement } from '../utils/pixelSpark'
 
@@ -516,7 +515,6 @@ onUnmounted(() => {
         <div v-if="missedSocialError" class="notif-action-status error" role="status">{{ missedSocialError }}</div>
       </section>
       </Transition>
-      <ScreenshotShelf />
       <section v-for="group in notifGroups" :key="group.key" class="notif-group">
         <div
           class="group-head group-head-toggle"
@@ -928,13 +926,18 @@ onUnmounted(() => {
 }
 
 .notif-scroll {
-  flex: 1;
+  flex: 1 1 0;
   min-height: 0;
   overflow-y: auto;
+  overscroll-behavior: contain;
   display: flex;
   flex-direction: column;
   gap: 10px;
   padding-right: 4px;
+}
+
+.notif-scroll > * {
+  flex-shrink: 0;
 }
 
 .notif-scroll::-webkit-scrollbar {
@@ -956,8 +959,8 @@ onUnmounted(() => {
   gap: 6px;
   padding: 10px 11px;
   border-radius: 10px;
-  border: 1px solid color-mix(in srgb, #e5993e 42%, var(--v2-line));
-  background: color-mix(in srgb, #e5993e 11%, var(--v2-surface));
+  border: 1px solid color-mix(in srgb, var(--v2-alert) 38%, var(--v2-line));
+  background: color-mix(in srgb, var(--v2-alert) 10%, var(--v2-surface));
   box-shadow: inset 0 1px 0 var(--v2-specular);
 }
 
@@ -971,7 +974,7 @@ onUnmounted(() => {
 .toast-off-title {
   font-size: 11.5px;
   font-weight: 700;
-  color: color-mix(in srgb, #c97716 78%, var(--v2-ink));
+  color: color-mix(in srgb, var(--v2-alert) 78%, var(--v2-ink));
 }
 
 .toast-off-actions {

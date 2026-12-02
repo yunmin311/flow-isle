@@ -347,7 +347,8 @@ function handleCloseCategoryDialog() {
 .memo-page {
   display: flex;
   flex-direction: column;
-  height: 100%;
+  flex: 1 1 0;
+  min-height: 0;
   width: 100%;
   background: transparent;
   color: var(--v2-ink);
@@ -467,9 +468,11 @@ function handleCloseCategoryDialog() {
 
 /* Memo List */
 .memo-list {
-  flex: 1;
+  flex: 1 1 0;
+  min-height: 0;
   overflow-y: auto;
-  padding: 10px 12px;
+  overscroll-behavior: contain;
+  padding: 10px 12px 16px;
 }
 
 .memo-list::-webkit-scrollbar {
@@ -761,13 +764,13 @@ function handleCloseCategoryDialog() {
 }
 
 .confirm-btn {
-  background: rgba(248, 113, 113, 0.15);
-  border-color: rgba(248, 113, 113, 0.3);
-  color: #f87171;
+  background: color-mix(in srgb, var(--v2-danger) 14%, transparent);
+  border-color: color-mix(in srgb, var(--v2-danger) 32%, transparent);
+  color: var(--v2-danger);
 }
 
 .confirm-btn:hover {
-  background: rgba(248, 113, 113, 0.25);
-  border-color: rgba(248, 113, 113, 0.5);
+  background: color-mix(in srgb, var(--v2-danger) 22%, transparent);
+  border-color: color-mix(in srgb, var(--v2-danger) 48%, transparent);
 }
 </style>

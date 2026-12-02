@@ -19,58 +19,59 @@ withDefaults(defineProps<{ name: PixelIconName; size?: 12 | 16 }>(), {
     class="px-icon"
     :width="size"
     :height="size"
-    viewBox="0 0 16 16"
+    viewBox="0 0 20 20"
     fill="none"
     stroke="currentColor"
     stroke-width="1.65"
-    stroke-linecap="square"
-    stroke-linejoin="miter"
+    stroke-linecap="round"
+    stroke-linejoin="round"
     aria-hidden="true"
   >
     <!-- Gear -->
     <template v-if="name === 'gear'">
-      <circle cx="8" cy="8" r="2.6" />
-      <path d="M8 1.75v1.6M8 12.65v1.6M1.75 8h1.6M12.65 8h1.6M3.58 3.58l1.13 1.13M11.29 11.29l1.13 1.13M12.42 3.58l-1.13 1.13M4.71 11.29l-1.13 1.13" />
+      <circle cx="10" cy="10" r="3" fill="currentColor" fill-opacity="0.12" />
+      <path d="M10 2.75v2M10 15.25v2M2.75 10h2M15.25 10h2M4.88 4.88l1.4 1.4M13.72 13.72l1.4 1.4M15.12 4.88l-1.4 1.4M6.28 13.72l-1.4 1.4" />
     </template>
 
     <!-- Trash -->
     <template v-else-if="name === 'trash'">
-      <path d="M2.5 4.25h11M6 4.25V2.5h4v1.75M4.25 4.25v8.75a1 1 0 0 0 1 1h5.5a1 1 0 0 0 1-1V4.25M6.75 7v4.25M9.25 7v4.25" />
+      <path d="M5.5 5.5h9v10a1.5 1.5 0 0 1-1.5 1.5H7a1.5 1.5 0 0 1-1.5-1.5v-10z" fill="currentColor" fill-opacity="0.1" stroke="none" />
+      <path d="M3.5 5.5h13M7.5 5.5V3.5h5v2M5.5 5.5v10a1.5 1.5 0 0 0 1.5 1.5h6a1.5 1.5 0 0 0 1.5-1.5v-10M8.5 9v4.5M11.5 9v4.5" />
     </template>
 
     <!-- Search -->
     <template v-else-if="name === 'search'">
-      <circle cx="7" cy="7" r="4.25" />
-      <path d="M10.4 10.4L13.75 13.75" />
+      <circle cx="8.75" cy="8.75" r="5" fill="currentColor" fill-opacity="0.1" />
+      <path d="M12.5 12.5L16.75 16.75" />
     </template>
 
     <!-- Calendar -->
     <template v-else-if="name === 'calendar'">
-      <rect x="2.25" y="3.25" width="11.5" height="10.5" rx="1.5" />
-      <path d="M5.25 1.75v2.5M10.75 1.75v2.5M2.25 6.75h11.5" />
-      <rect x="5" y="9.25" width="1.5" height="1.5" fill="currentColor" stroke="none" />
-      <rect x="9.5" y="9.25" width="1.5" height="1.5" fill="currentColor" stroke="none" />
+      <rect x="3" y="4.25" width="14" height="12.5" rx="2" fill="currentColor" fill-opacity="0.1" />
+      <path d="M6.75 2.5v3M13.25 2.5v3M3 8.25h14" />
+      <circle cx="7.25" cy="12.25" r="0.9" fill="currentColor" stroke="none" />
+      <circle cx="12.75" cy="12.25" r="0.9" fill="currentColor" stroke="none" />
     </template>
 
     <!-- Repeat -->
     <template v-else-if="name === 'repeat'">
-      <path d="M2.5 7.5V5.25a1.5 1.5 0 0 1 1.5-1.5h8.75M10.5 1.75l2.25 2-2.25 2" />
-      <path d="M13.5 8.5v2.25a1.5 1.5 0 0 1-1.5 1.5H3.25M5.5 14.25l-2.25-2 2.25-2" />
+      <path d="M3.25 9.25V6.75a2 2 0 0 1 2-2h10.5M13.25 2.5l2.5 2.25-2.5 2.25" />
+      <path d="M16.75 10.75v2.5a2 2 0 0 1-2 2H4.25M6.75 17.5l-2.5-2.25 2.5-2.25" />
     </template>
 
     <!-- Folder -->
     <template v-else-if="name === 'folder'">
-      <path d="M2.25 4a1.25 1.25 0 0 1 1.25-1.25h3l1.5 1.5h4.5a1.25 1.25 0 0 1 1.25 1.25v6.5a1.25 1.25 0 0 1-1.25 1.25h-9a1.25 1.25 0 0 1-1.25-1.25V4z" />
+      <path d="M3 5.25A1.75 1.75 0 0 1 4.75 3.5h3.5l1.75 2h5.25A1.75 1.75 0 0 1 17 7.25v7.5a1.75 1.75 0 0 1-1.75 1.75H4.75A1.75 1.75 0 0 1 3 14.75v-9.5z" fill="currentColor" fill-opacity="0.12" />
     </template>
 
     <!-- Chevron Down -->
     <template v-else-if="name === 'chevron-down'">
-      <path d="M4 6.25l4 4 4-4" />
+      <path d="M5.25 7.75L10 12.5l4.75-4.75" />
     </template>
 
     <!-- Plus -->
     <template v-else-if="name === 'plus'">
-      <path d="M8 3v10M3 8h10" />
+      <path d="M10 4v12M4 10h12" />
     </template>
   </svg>
 </template>
