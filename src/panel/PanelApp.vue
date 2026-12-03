@@ -439,6 +439,7 @@ let unlistenTransition: (() => void) | null = null
 let unlistenOpenNotifications: (() => void) | null = null
 let unlistenOpenTask: (() => void) | null = null
 let unlistenOpenClipboard: (() => void) | null = null
+let unlistenOpenRadio: (() => void) | null = null
 let unlistenTelemetryReq: (() => void) | null = null
 let uninstallPixelSpark: (() => void) | null = null
 let closeFallbackTimer: number | null = null
@@ -616,6 +617,9 @@ onMounted(async () => {
     clipboardInitialTab.value = payload?.tab === 'images' ? 'images' : payload?.tab === 'files' ? 'files' : 'text'
     navigateTo('clipboard')
   })
+  unlistenOpenRadio = await listen('open-radio', () => {
+    navigateTo('radio')
+  })
   await invoke('set_click_through', { ignore: false }).catch(() => {})
 
   const win = getCurrentWebviewWindow()
@@ -649,6 +653,7 @@ onUnmounted(() => {
   if (unlistenOpenNotifications) unlistenOpenNotifications()
   if (unlistenOpenTask) unlistenOpenTask()
   if (unlistenOpenClipboard) unlistenOpenClipboard()
+  if (unlistenOpenRadio) unlistenOpenRadio()
   if (unlistenTelemetryReq) unlistenTelemetryReq()
 })
 

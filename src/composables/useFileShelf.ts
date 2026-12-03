@@ -63,12 +63,28 @@ function normalizeList(items: StashedFileItem[]): StashedFileItem[] {
   return [...pinned, ...unpinned.slice(0, MAX_UNPINNED)]
 }
 
+export interface IslandFilePreview {
+  id: string
+  name: string
+  ext: string
+  isDir: boolean
+  size: number
+}
+
 function broadcastCount() {
   const latest = records.value[0]
+  const recentFiles: IslandFilePreview[] = records.value.slice(0, 2).map(r => ({
+    id: r.id,
+    name: r.name,
+    ext: r.ext,
+    isDir: r.isDir,
+    size: r.size,
+  }))
   emit('file-shelf-update', {
     count: records.value.length,
     latestName: latest?.name ?? null,
     latestPath: latest?.path ?? null,
+    recentFiles,
   }).catch(() => {})
 }
 
@@ -298,7 +314,16 @@ export function startFileShelf() {
       const latest = records.value[0]
       if (!latest) return
       const ok = await copyFile(latest.id)
-      emit('island-file-copied', { ok, name: latest.name }).catch(() => {})
+      emit('island-file-copied', { ok, id: latest.id, name: latest.name }).catch(() => {})
+    }).catch(() => {})
+
+    listen<{ id?: string }>('island-copy-file', async ({ payload }) => {
+      const target = payload?.id
+        ? records.value.find(r => r.id === payload.id)
+        : records.value[0]
+      if (!target) return
+      const ok = await copyFile(target.id)
+      emit('island-file-copied', { ok, id: target.id, name: target.name }).catch(() => {})
     }).catch(() => {})
   })()
   return ready

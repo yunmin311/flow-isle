@@ -129,10 +129,10 @@ export function useDockMode() {
       }).catch(() => {})
     }
     if (pollTimer !== null) return
-    // 40ms (~25Hz) 高响应悬停检测 + Rust 鼠标钩子 0ms 点击唤醒
+    // 24ms (~42Hz) 极速悬停检测 + Rust 鼠标钩子 0ms 点击唤醒
     pollTimer = setInterval(() => {
       void pollOnce()
-    }, 40)
+    }, 24)
   }
 
   function stopPolling() {

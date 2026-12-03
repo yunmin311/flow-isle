@@ -30,6 +30,7 @@ import {
     type ToastAction,
 } from "../composables/useNotifications";
 import type { ScreenshotRecord } from "../composables/useScreenshots";
+import type { IslandFilePreview } from "../composables/useFileShelf";
 import type { TimerStatePayload } from "../composables/useTimerBridge";
 
 const { state, setState, setNotificationVisible } = useIslandState();
@@ -68,11 +69,14 @@ let activityTimer: ReturnType<typeof setInterval> | null = null;
 let panelStateTimer: ReturnType<typeof setInterval> | null = null;
 
 const radioPlaying = ref(false);
+const radioLoading = ref(false);
 const radioStationName = ref<string | null>(null);
+const nextTaskTitle = ref<string | null>(null);
+const todayPomodoros = ref(0);
 const fileShelfCount = ref(0);
-const fileShelfLatestName = ref<string | null>(null);
-const hudFileCopied = ref(false);
-let hudFileCopiedTimer: number | null = null;
+const fileShelfRecent = ref<IslandFilePreview[]>([]);
+const copiedFileId = ref<string | null>(null);
+let copiedFileTimer: number | null = null;
 
 // 4-stage magnetic file drop states
 const fileDragHover = ref(false);
@@ -229,7 +233,7 @@ watch([hoverPointerActive, canShowMiniHud], ([over, allowed]) => {
                 if (canShowMiniHud.value && hoverPointerActive.value) {
                     miniHudOpen.value = true;
                 }
-            }, 160);
+            }, 45);
         }
     } else {
         if (miniHudShowTimer !== null) {
@@ -242,7 +246,7 @@ watch([hoverPointerActive, canShowMiniHud], ([over, allowed]) => {
                 if (!hoverPointerActive.value) {
                     miniHudOpen.value = false;
                 }
-            }, 210);
+            }, 130);
         }
     }
 });
@@ -322,8 +326,7 @@ watch(
     ],
     () => {
         nextTick(reportLayout);
-        window.setTimeout(reportLayout, 190);
-        window.setTimeout(reportLayout, 360);
+        window.setTimeout(reportLayout, 230);
     },
 );
 
@@ -470,8 +473,16 @@ function onHudToggleRadio() {
     void emitTo("panel", "island-radio-control", "toggle").catch(() => {});
 }
 
-function onHudCopyLatestFile() {
-    void emitTo("panel", "island-copy-latest-file").catch(() => {});
+function onHudPrevRadio() {
+    void emitTo("panel", "island-radio-control", "prev").catch(() => {});
+}
+
+function onHudNextRadio() {
+    void emitTo("panel", "island-radio-control", "next").catch(() => {});
+}
+
+function onHudCopyFile(id: string) {
+    void emitTo("panel", "island-copy-file", { id }).catch(() => {});
 }
 
 async function onHudOpenFiles() {
@@ -480,6 +491,17 @@ async function onHudOpenFiles() {
     setIslandInteractive(false);
     try {
         await emitTo("panel", "open-clipboard", { tab: "files" });
+    } finally {
+        await invoke("show_panel", { focus: true });
+    }
+}
+
+async function onHudOpenRadio() {
+    miniHudOpen.value = false;
+    domPointerInside.value = false;
+    setIslandInteractive(false);
+    try {
+        await emitTo("panel", "open-radio");
     } finally {
         await invoke("show_panel", { focus: true });
     }
@@ -809,12 +831,12 @@ const capsuleRadius = computed(() => capsuleHeight.value / 2);
 const NOTCH_WIDTH = 160;
 const notchWidth = computed(() => NOTCH_WIDTH * (settings.value.islandScale ?? 1));
 
-// 单体物理形变目标尺寸（悬停一体卡片 / 四段磁吸文件口袋 / 内联回执）
+// 单体物理形变目标尺寸（双栏实景微卡 / 四段磁吸文件口袋 / 内联回执）
 const shellWidth = computed(() => {
     const scale = settings.value.islandScale ?? 1;
     if (showStrip.value) return notchWidth.value;
     if (fileDragHover.value) return 368 * scale;
-    if (showHoverMorph.value) return 382 * scale;
+    if (showHoverMorph.value) return 396 * scale;
     if (dragApproach.value) return (activeBaseWidth.value + 22) * scale;
     if (dropSettledLabel.value) return 348 * scale;
     return capsuleWidth.value;
@@ -824,7 +846,7 @@ const shellHeight = computed(() => {
     const scale = settings.value.islandScale ?? 1;
     if (showStrip.value) return DOCK_STRIP_WINDOW_H * scale;
     if (fileDragHover.value) return 94 * scale;
-    if (showHoverMorph.value) return (BASE_HEIGHT + 45) * scale;
+    if (showHoverMorph.value) return 114 * scale;
     if (dragApproach.value) return (BASE_HEIGHT + 7) * scale;
     return capsuleHeight.value;
 });
@@ -833,9 +855,16 @@ const shellBorderRadius = computed(() => {
     const scale = settings.value.islandScale ?? 1;
     if (showStrip.value) return "0 0 10px 10px";
     if (fileDragHover.value) return `${24 * scale}px`;
-    if (showHoverMorph.value) return `${20 * scale}px`;
+    if (showHoverMorph.value) return `${22 * scale}px`;
     if (dragApproach.value) return `${((BASE_HEIGHT + 7) / 2) * scale}px`;
     return `${capsuleRadius.value}px`;
+});
+
+const formattedClock = computed(() => {
+    const sec = Math.max(0, Math.floor(timer.remaining.value));
+    const m = Math.floor(sec / 60);
+    const s = sec % 60;
+    return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
 });
 
 const progressScale = computed(() => {
@@ -973,6 +1002,12 @@ onMounted(async () => {
             timer.activeTaskTitle.value = payload.activeTaskTitle ?? null;
             timer.activeSubtaskId.value = payload.activeSubtaskId ?? null;
             timer.activeSubtaskTitle.value = payload.activeSubtaskTitle ?? null;
+            if (payload.nextTaskTitle !== undefined) {
+                nextTaskTitle.value = payload.nextTaskTitle ?? null;
+            }
+            if (typeof payload.todayPomodoros === "number") {
+                todayPomodoros.value = Math.max(0, payload.todayPomodoros);
+            }
             if (payload.phase !== timer.phase.value) {
                 timer.phase.value = payload.phase;
             }
@@ -1022,8 +1057,9 @@ onMounted(async () => {
         }
     });
 
-    unlistenRadio = await listen<{ playing: boolean; stationId: string | null; stationName?: string | null }>("radio-state-update", ({ payload }) => {
+    unlistenRadio = await listen<{ playing: boolean; loading?: boolean; stationId: string | null; stationName?: string | null }>("radio-state-update", ({ payload }) => {
         radioPlaying.value = Boolean(payload?.playing);
+        radioLoading.value = Boolean(payload?.loading);
         radioStationName.value = payload?.stationName ?? null;
     });
     emit("radio-state-request").catch(() => {});
@@ -1033,20 +1069,22 @@ onMounted(async () => {
     });
     emit("island-telemetry-request").catch(() => {});
 
-    unlistenFileShelf = await listen<{ count?: number; latestName?: string | null }>("file-shelf-update", ({ payload }) => {
+    unlistenFileShelf = await listen<{ count?: number; recentFiles?: IslandFilePreview[] }>("file-shelf-update", ({ payload }) => {
         fileShelfCount.value = Math.max(0, Number(payload?.count ?? 0));
-        fileShelfLatestName.value = payload?.latestName ?? null;
+        if (Array.isArray(payload?.recentFiles)) {
+            fileShelfRecent.value = payload.recentFiles.slice(0, 2);
+        }
     });
     emit("file-shelf-request").catch(() => {});
 
-    unlistenFileCopied = await listen<{ ok?: boolean }>("island-file-copied", ({ payload }) => {
-        if (!payload?.ok) return;
-        hudFileCopied.value = true;
-        if (hudFileCopiedTimer !== null) window.clearTimeout(hudFileCopiedTimer);
-        hudFileCopiedTimer = window.setTimeout(() => {
-            hudFileCopied.value = false;
-            hudFileCopiedTimer = null;
-        }, 1600);
+    unlistenFileCopied = await listen<{ ok?: boolean; id?: string }>("island-file-copied", ({ payload }) => {
+        if (!payload?.ok || !payload.id) return;
+        copiedFileId.value = payload.id;
+        if (copiedFileTimer !== null) window.clearTimeout(copiedFileTimer);
+        copiedFileTimer = window.setTimeout(() => {
+            copiedFileId.value = null;
+            copiedFileTimer = null;
+        }, 1500);
     });
 
     // 灵动岛四段磁吸文件拖拽接管：预热 → 口袋展开 → 吸入脉动 → 岛内轻量回执
@@ -1122,7 +1160,7 @@ onUnmounted(() => {
     if (layoutSettleTimer !== null) window.clearTimeout(layoutSettleTimer);
     if (miniHudShowTimer !== null) window.clearTimeout(miniHudShowTimer);
     if (miniHudHideTimer !== null) window.clearTimeout(miniHudHideTimer);
-    if (hudFileCopiedTimer !== null) window.clearTimeout(hudFileCopiedTimer);
+    if (copiedFileTimer !== null) window.clearTimeout(copiedFileTimer);
     if (dropAbsorbTimer !== null) window.clearTimeout(dropAbsorbTimer);
     if (dropSettledTimer !== null) window.clearTimeout(dropSettledTimer);
     layoutObserver?.disconnect();
@@ -1211,7 +1249,7 @@ onUnmounted(() => {
                     </Transition>
                     <Transition name="capsule-body-morph">
                         <div v-if="!showStrip" class="capsule-body absolute inset-0">
-                            <Transition name="pocket-swap" mode="out-in">
+                            <Transition name="pocket-swap">
                                 <!-- Stage 2: 磁吸文件口袋（本体直接形变展开） -->
                                 <div v-if="fileDragHover" key="pocket" class="drop-pocket-surface" role="status">
                                     <svg class="drop-pocket-dash" viewBox="0 0 368 94" preserveAspectRatio="none" aria-hidden="true">
@@ -1239,7 +1277,39 @@ onUnmounted(() => {
                                     <span class="settled-action">查看 ›</span>
                                 </div>
 
-                                <!-- 常规态 / 靠近预热态 / 单体悬停一体微控卡片 -->
+                                <!-- 双栏实景微卡（BoringNotch / NotchNook 风格，零双层顶栏） -->
+                                <IslandMiniHud
+                                    v-else-if="showHoverMorph"
+                                    key="nook"
+                                    :scale="settings.islandScale ?? 1"
+                                    :phase="timer.phase.value"
+                                    :running="timer.running.value"
+                                    :has-active-session="Boolean(timer.activeTaskId.value || timer.remaining.value < timer.totalDuration.value)"
+                                    :formatted-time="formattedClock"
+                                    :progress="progressScale"
+                                    :active-task-title="timer.activeTaskTitle.value"
+                                    :next-task-title="nextTaskTitle"
+                                    :today-pomodoros="todayPomodoros"
+                                    :companion-avatar-url="selectedCompanion.sitUrl"
+                                    :companion-name="selectedCompanion.name"
+                                    :radio-playing="radioPlaying"
+                                    :radio-loading="radioLoading"
+                                    :radio-station-name="radioStationName"
+                                    :file-count="fileShelfCount"
+                                    :recent-files="fileShelfRecent"
+                                    :copied-file-id="copiedFileId"
+                                    @toggle-timer="onHudToggleTimer"
+                                    @skip-timer="onHudSkipTimer"
+                                    @toggle-radio="onHudToggleRadio"
+                                    @prev-radio="onHudPrevRadio"
+                                    @next-radio="onHudNextRadio"
+                                    @copy-file="onHudCopyFile"
+                                    @open-files="onHudOpenFiles"
+                                    @open-radio="onHudOpenRadio"
+                                    @open-panel="onHudOpenPanel"
+                                />
+
+                                <!-- 常规态 / 靠近预热态 -->
                                 <div v-else key="normal" class="capsule-morph-stack">
                                     <div class="capsule-top-row">
                                         <Transition name="island-phase">
@@ -1259,7 +1329,7 @@ onUnmounted(() => {
                                             />
                                         </Transition>
                                         <svg
-                                            v-if="!showHoverMorph && !dragApproach"
+                                            v-if="!dragApproach"
                                             class="progress-ring"
                                             :viewBox="`0 0 ${ringBoxWidth} ${ringBoxHeight}`"
                                             :style="{ width: `${ringBoxWidth}px`, height: `${ringBoxHeight}px` }"
@@ -1280,25 +1350,6 @@ onUnmounted(() => {
                                             />
                                         </svg>
                                     </div>
-
-                                    <IslandMiniHud
-                                        :visible="showHoverMorph"
-                                        :scale="settings.islandScale ?? 1"
-                                        :phase="timer.phase.value"
-                                        :running="timer.running.value"
-                                        :has-active-session="Boolean(timer.activeTaskId.value || timer.remaining.value < timer.totalDuration.value)"
-                                        :radio-playing="radioPlaying"
-                                        :radio-station-name="radioStationName"
-                                        :file-count="fileShelfCount"
-                                        :latest-file-name="fileShelfLatestName"
-                                        :copied-flash="hudFileCopied"
-                                        @toggle-timer="onHudToggleTimer"
-                                        @skip-timer="onHudSkipTimer"
-                                        @toggle-radio="onHudToggleRadio"
-                                        @copy-latest-file="onHudCopyLatestFile"
-                                        @open-files="onHudOpenFiles"
-                                        @open-panel="onHudOpenPanel"
-                                    />
                                 </div>
                             </Transition>
 
@@ -1638,26 +1689,32 @@ onUnmounted(() => {
     }
 }
 
+.pocket-swap-enter-active,
+.pocket-swap-leave-active {
+    position: absolute;
+    inset: 0;
+}
+
 .pocket-swap-enter-active {
-    transition: opacity 180ms ease, transform 220ms cubic-bezier(0.22, 1.08, 0.36, 1);
+    transition: opacity 150ms ease, transform 190ms cubic-bezier(0.2, 1.06, 0.34, 1);
 }
 
 .pocket-swap-leave-active {
-    transition: opacity 100ms ease, transform 110ms ease;
+    transition: opacity 85ms ease;
+    pointer-events: none;
 }
 
 .pocket-swap-enter-from {
     opacity: 0;
-    transform: translate3d(0, 4px, 0) scale(0.97);
+    transform: translate3d(0, -4px, 0) scale(0.97);
 }
 
 .pocket-swap-leave-to {
     opacity: 0;
-    transform: translate3d(0, -3px, 0) scale(0.98);
 }
 
 .capsule-shell.is-hover-morph {
-    border-color: color-mix(in srgb, var(--v2-accent) 30%, var(--panel-shell-border));
+    border-color: color-mix(in srgb, var(--v2-accent) 28%, var(--panel-shell-border));
 }
 
 .capsule-shell.is-drag-approach {
@@ -1691,19 +1748,17 @@ onUnmounted(() => {
 }
 
 .capsule-shell {
-    /* V2：整体矿石玻璃壳，与面板共享主题氛围、材质边线与折光高光 */
+    /* V2：整体矿石玻璃壳，去除昂贵逐帧 backdrop-filter 重算以确保 60/120fps 顺滑形变 */
     background: var(--panel-ambient-bg), var(--island-shell-bg, var(--v2-shell));
     border: 1px solid var(--panel-shell-border);
     box-shadow: var(--island-shell-edge);
-    backdrop-filter: blur(16px) saturate(1.15);
-    -webkit-backdrop-filter: blur(16px) saturate(1.15);
     overflow: clip;
     transition:
-        width 0.34s cubic-bezier(0.22, 1.12, 0.34, 1),
-        height 0.34s cubic-bezier(0.22, 1.12, 0.34, 1),
-        border-radius 0.34s cubic-bezier(0.22, 1.12, 0.34, 1),
-        background 0.32s ease,
-        border-color 0.28s ease;
+        width 0.21s cubic-bezier(0.2, 1.06, 0.34, 1),
+        height 0.21s cubic-bezier(0.2, 1.06, 0.34, 1),
+        border-radius 0.21s cubic-bezier(0.2, 1.06, 0.34, 1),
+        background 0.22s ease,
+        border-color 0.2s ease;
     contain: layout style;
 }
 

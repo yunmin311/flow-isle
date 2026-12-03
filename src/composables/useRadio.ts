@@ -625,9 +625,22 @@ async function save() {
 function emitRadioState() {
   emit('radio-state-update', {
     playing: playing.value,
+    loading: loading.value,
     stationId: radioSettings.value.currentStationId,
     stationName: currentStation.value?.name ?? null,
+    stationKeyword: currentStation.value?.keyword ?? null,
   }).catch(() => {})
+}
+
+function stepStation(delta: 1 | -1) {
+  const pool = allStations.value.filter(s => s.id !== 'local-music' || s.id === radioSettings.value.currentStationId)
+  if (pool.length === 0) return
+  const curIdx = pool.findIndex(s => s.id === radioSettings.value.currentStationId)
+  const nextIdx = curIdx < 0
+    ? (delta > 0 ? 0 : pool.length - 1)
+    : (curIdx + delta + pool.length) % pool.length
+  const target = pool[nextIdx]
+  if (target) void play(target.id)
 }
 
 let radioRequestListening = false
@@ -642,6 +655,10 @@ function ensureRadioRequestListener() {
   void listen<string>('island-radio-control', ({ payload }) => {
     if (payload === 'toggle') {
       void toggle()
+    } else if (payload === 'next') {
+      stepStation(1)
+    } else if (payload === 'prev') {
+      stepStation(-1)
     }
   }).catch(() => {})
 }
@@ -651,7 +668,7 @@ watch([radioSettings, customStations], () => {
   emitRadioState()
 }, { deep: true })
 
-watch(playing, () => {
+watch([playing, loading], () => {
   emitRadioState()
 })
 

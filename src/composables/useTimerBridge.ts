@@ -24,6 +24,8 @@ export interface TimerStatePayload {
   activeTaskTitle: string | null
   activeSubtaskId: string | null
   activeSubtaskTitle: string | null
+  nextTaskTitle?: string | null
+  todayPomodoros?: number
   syncedAt: number
 }
 
@@ -32,12 +34,18 @@ let bridgeStarted = false
 export function useTimerBridge() {
   const timer = useTimer()
   const { tasks, incrementPomodoro, incrementSubtaskPomodoro, touchTask } = useTasks()
-  const { recordPomodoro, recordFocusMinutes } = useDailyStats()
+  const { todayStat, recordPomodoro, recordFocusMinutes } = useDailyStats()
   const { recordPomodoro: recordAchievementPomodoro, recordEarlyBird, recordNightOwl } = useAchievements()
   const { settings } = useSettings()
   const { selectedId: selectedCompanionId, recordCompanionMinutes, installCompanionSyncResponder } = useCompanion()
   let lastPayloadKey = ''
   let sessionCompanionId: string | null = null
+
+  function resolveNextTaskTitle(): string | null {
+    const nextTask = tasks.value.find(t => !t.completed && t.priority > 0)
+      ?? tasks.value.find(t => !t.completed)
+    return nextTask?.title ?? null
+  }
 
   function buildPayload() {
     return {
@@ -52,6 +60,8 @@ export function useTimerBridge() {
         null,
       activeSubtaskId: timer.activeSubtaskId.value,
       activeSubtaskTitle: timer.activeSubtaskTitle.value,
+      nextTaskTitle: resolveNextTaskTitle(),
+      todayPomodoros: todayStat.value.pomodoros,
     }
   }
 
@@ -220,9 +230,13 @@ export function useTimerBridge() {
       },
     )
 
-    // 任务标题被编辑时（activeTaskTitle 为空、依赖 tasks 回退）也要同步到灵动岛。
+    // 任务标题、下一步核心任务、今日番茄数变化时同步到灵动岛实时微卡。
     watch(
-      () => tasks.value.find(t => t.id === timer.activeTaskId.value)?.title ?? null,
+      () => [
+        tasks.value.find(t => t.id === timer.activeTaskId.value)?.title ?? null,
+        resolveNextTaskTitle(),
+        todayStat.value.pomodoros,
+      ],
       () => emitTimerState(),
     )
 
