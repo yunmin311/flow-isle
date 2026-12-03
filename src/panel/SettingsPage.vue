@@ -260,12 +260,17 @@ function resetAllSettings() {
   resetSettings()
 }
 
-// FlowIsle 更新：只检查自己的 Release，点击后跳转下载
+// FlowIsle 机内自动更新：检查 Release、预览更新日志并一键下载热替换重启
 const {
   checking: forkChecking,
   available: forkUpdateAvailable,
+  installing: forkInstalling,
+  canInAppInstall,
+  releaseNotes: forkReleaseNotes,
+  downloadProgress: forkDownloadProgress,
   statusText: forkUpdateStatus,
   check: checkForkUpdate,
+  install: installForkUpdate,
   openLatest: openLatestRelease,
 } = useForkUpdate()
 
@@ -586,6 +591,55 @@ onUnmounted(() => {
           <span class="switch-track"></span>
         </label>
       </div>
+      <div class="update-toggle-row">
+        <div class="update-copy">
+          <span class="update-label"><HintTip label="全屏自动隐藏灵动岛" text="全屏看视频或玩游戏时自动隐匿灵动岛，退出全屏自动恢复" /></span>
+        </div>
+        <label class="switch" aria-label="全屏自动隐藏灵动岛">
+          <input v-model="settings.hideInFullscreen" type="checkbox" />
+          <span class="switch-track"></span>
+        </label>
+      </div>
+    </div>
+
+    <div v-show="settingsTab === 'general'" class="settings-section">
+      <div class="section-title">模块按需显隐</div>
+      <div class="update-toggle-row">
+        <div class="update-copy">
+          <span class="update-label"><HintTip label="剪贴板与文件暂存" text="关闭后隐藏顶栏剪贴板图标（文本 · 截图 · 文件）" /></span>
+        </div>
+        <label class="switch" aria-label="剪贴板与文件暂存">
+          <input v-model="settings.enabledModules.clipboard" type="checkbox" />
+          <span class="switch-track"></span>
+        </label>
+      </div>
+      <div class="update-toggle-row">
+        <div class="update-copy">
+          <span class="update-label"><HintTip label="专注电台" text="关闭后隐藏顶栏电台音乐图标" /></span>
+        </div>
+        <label class="switch" aria-label="专注电台">
+          <input v-model="settings.enabledModules.radio" type="checkbox" />
+          <span class="switch-track"></span>
+        </label>
+      </div>
+      <div class="update-toggle-row">
+        <div class="update-copy">
+          <span class="update-label"><HintTip label="消息与通知中心" text="关闭后隐藏底栏「消息」入口，界面更极简" /></span>
+        </div>
+        <label class="switch" aria-label="消息与通知中心">
+          <input v-model="settings.enabledModules.notifications" type="checkbox" />
+          <span class="switch-track"></span>
+        </label>
+      </div>
+      <div class="update-toggle-row">
+        <div class="update-copy">
+          <span class="update-label"><HintTip label="累计打卡计数" text="关闭后隐藏「足迹」里的累计打卡分栏" /></span>
+        </div>
+        <label class="switch" aria-label="累计打卡计数">
+          <input v-model="settings.enabledModules.counters" type="checkbox" />
+          <span class="switch-track"></span>
+        </label>
+      </div>
     </div>
     <div v-show="settingsTab === 'general'" class="settings-section">
       <div class="section-title">声音与启动</div>
@@ -777,35 +831,57 @@ onUnmounted(() => {
       <EmailAccounts @editing="emailEditing = $event" />
     </div>
 
-    <!-- 更新（FlowIsle） -->
+    <!-- 更新（FlowIsle 机内热更新） -->
     <div v-show="settingsTab === 'general'" class="settings-section">
       <div class="section-title">更新（FlowIsle）</div>
       <div class="setting-row">
         <div class="update-copy">
-          <span class="update-label"><HintTip label="版本更新" text="只查询 yunmin311/flow-isle，发现新版跳转下载页" /></span>
+          <span class="update-label"><HintTip label="应用内更新" text="自动连接 yunmin311/flow-isle Release 检查新版，支持应用内校验下载并一键重启替换" /></span>
           <span class="update-status" :class="{ error: Boolean(forkUpdateStatus.startsWith('检查失败')) }">
             {{ forkUpdateStatus }}
           </span>
         </div>
         <div class="setting-actions">
           <button
-            v-if="forkUpdateAvailable"
+            v-if="canInAppInstall"
             type="button"
             class="update-btn primary"
+            :disabled="forkInstalling"
+            @click="installForkUpdate"
+          >
+            {{ forkInstalling ? '更新中...' : '立即更新' }}
+          </button>
+          <button
+            v-if="forkUpdateAvailable"
+            type="button"
+            class="update-btn"
+            :disabled="forkInstalling"
             @click="openLatestRelease"
           >
-            前往下载
+            手动下载
           </button>
           <button
             type="button"
             class="update-btn"
-            :disabled="forkChecking"
+            :disabled="forkChecking || forkInstalling"
             @click="checkForkUpdate(true)"
           >
             <span v-if="forkChecking" class="mini-spinner"></span>
             <span>{{ forkChecking ? '检查中...' : '检查更新' }}</span>
           </button>
         </div>
+      </div>
+
+      <div v-if="forkDownloadProgress" class="inapp-update-progress">
+        <div class="inapp-progress-bar">
+          <span :style="{ width: `${forkDownloadProgress.percent}%` }" />
+        </div>
+        <span class="inapp-progress-pct">{{ forkDownloadProgress.percent }}%</span>
+      </div>
+
+      <div v-if="forkUpdateAvailable && forkReleaseNotes" class="inapp-release-notes">
+        <div class="inapp-notes-head">新版本更新内容</div>
+        <pre class="inapp-notes-body">{{ forkReleaseNotes }}</pre>
       </div>
     </div>
 
@@ -2004,5 +2080,64 @@ onUnmounted(() => {
 
 .motto-hint {
   margin-top: 4px;
+}
+
+.inapp-update-progress {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.inapp-progress-bar {
+  flex: 1;
+  height: 5px;
+  border-radius: 3px;
+  background: var(--ui-well);
+  border: 1px solid var(--v2-line-soft);
+  overflow: hidden;
+}
+
+.inapp-progress-bar > span {
+  display: block;
+  height: 100%;
+  background: var(--v2-accent);
+  transition: width 200ms ease;
+}
+
+.inapp-progress-pct {
+  font-size: 10.5px;
+  font-weight: 650;
+  color: var(--v2-accent);
+  font-variant-numeric: tabular-nums;
+  min-width: 32px;
+  text-align: right;
+}
+
+.inapp-release-notes {
+  margin-top: 8px;
+  padding: 8px 10px;
+  border-radius: 9px;
+  background: var(--ui-well);
+  border: 1px solid var(--v2-line-soft);
+}
+
+.inapp-notes-head {
+  font-size: 10.5px;
+  font-weight: 650;
+  color: var(--v2-secondary);
+  margin-bottom: 5px;
+}
+
+.inapp-notes-body {
+  margin: 0;
+  max-height: 112px;
+  overflow-y: auto;
+  font-family: var(--font-ui);
+  font-size: 10.5px;
+  line-height: 1.55;
+  color: var(--v2-ink);
+  white-space: pre-wrap;
+  word-break: break-word;
 }
 </style>

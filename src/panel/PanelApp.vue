@@ -132,8 +132,23 @@ const activeNavKey = computed(() => {
   return currentView.value
 })
 
+watch(
+  () => settings.value.enabledModules,
+  (mods) => {
+    if (!mods) return
+    if (!mods.clipboard && currentView.value === 'clipboard') navigateTo('tasks')
+    else if (!mods.radio && currentView.value === 'radio') navigateTo('tasks')
+    else if (!mods.notifications && currentView.value === 'notifications') navigateTo('tasks')
+  },
+  { deep: true },
+)
+
+const visibleNavItems = computed(() =>
+  navItems.filter(item => item.key !== 'notifications' || settings.value.enabledModules?.notifications !== false),
+)
+
 const activeNavIndex = computed(() => {
-  const idx = navItems.findIndex(item => item.key === activeNavKey.value)
+  const idx = visibleNavItems.value.findIndex(item => item.key === activeNavKey.value)
   return idx >= 0 ? idx : 0
 })
 const navGliding = ref(false)
@@ -670,6 +685,8 @@ async function closeWindow() {
         :is-brand="Boolean('isBrand' in currentTitleMeta && currentTitleMeta.isBrand)"
         :icon="currentTitleMeta.icon"
         :show-search="currentView === 'todo' || currentView === 'memos' || currentView === 'clipboard'"
+        :show-clipboard="settings.enabledModules?.clipboard !== false"
+        :show-radio="settings.enabledModules?.radio !== false"
         :search-query="currentView === 'memos' ? memoSearchQuery : currentView === 'clipboard' ? clipboardSearchQuery : todoSearchQuery"
         :search-placeholder="currentView === 'memos' ? '搜索备忘录...' : currentView === 'clipboard' ? '搜索剪贴板...' : (todoActiveTabLabel ? `搜索「${todoActiveTabLabel}」...` : '搜索当前分类...')"
         :clipboard-active="currentView === 'clipboard'"
@@ -748,7 +765,7 @@ async function closeWindow() {
           class="panel-nav-track"
           :style="{
             '--nav-index': activeNavIndex,
-            '--nav-count': navItems.length,
+            '--nav-count': visibleNavItems.length,
             '--nav-dir': navSlideDir,
           }"
         >
@@ -758,7 +775,7 @@ async function closeWindow() {
             aria-hidden="true"
           />
           <button
-            v-for="item in navItems"
+            v-for="item in visibleNavItems"
             :key="item.key"
             class="nav-btn"
             :class="{ active: !isUtilityView && activeNavKey === item.key }"

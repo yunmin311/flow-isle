@@ -5,6 +5,7 @@ import { useAchievements, type Achievement } from '../composables/useAchievement
 import { useTasks, todayString, isRepeatActiveOn } from '../composables/useTasks'
 import { useCompanion } from '../composables/useCompanion'
 import { useCounters } from '../composables/useCounters'
+import { useSettings } from '../composables/useSettings'
 import CompanionPanel from './CompanionPanel.vue'
 import StatNumber from '../components/StatNumber.vue'
 import { triggerPixelBurstFromEvent, triggerPixelDissolveAtElement } from '../utils/pixelSpark'
@@ -83,11 +84,26 @@ watch(todayString, (next, prev) => {
   if (selectedDate.value === prev) selectedDate.value = next
 })
 
+const { settings } = useSettings()
+
 const sectionOptions: { id: SectionId; label: string }[] = [
   { id: 'stats', label: '专注数据' },
   { id: 'counters', label: '累计打卡' },
   { id: 'companions', label: '伙伴相册' },
 ]
+
+const visibleSectionOptions = computed(() =>
+  sectionOptions.filter(o => o.id !== 'counters' || settings.value.enabledModules?.counters !== false),
+)
+
+watch(
+  () => settings.value.enabledModules?.counters,
+  (enabled) => {
+    if (enabled === false && statsSection.value === 'counters') {
+      statsSection.value = 'stats'
+    }
+  },
+)
 
 const timeRangeOptions: { value: TimeRange; label: string }[] = [
   { value: 'today', label: '今日' },
@@ -96,7 +112,7 @@ const timeRangeOptions: { value: TimeRange; label: string }[] = [
   { value: 'all', label: '全部' },
 ]
 
-const sectionIndex = computed(() => Math.max(0, sectionOptions.findIndex(o => o.id === statsSection.value)))
+const sectionIndex = computed(() => Math.max(0, visibleSectionOptions.value.findIndex(o => o.id === statsSection.value)))
 const sectionSlideDir = ref<1 | -1>(1)
 const sectionGliding = ref(false)
 let sectionGlideTimer: number | null = null
@@ -301,11 +317,11 @@ function steppedBarHeight(pomodoros: number): string {
       class="hub-tabs"
       role="tablist"
       aria-label="足迹板块"
-      :style="{ '--seg-index': sectionIndex, '--seg-count': sectionOptions.length, '--seg-dir': sectionSlideDir }"
+      :style="{ '--seg-index': sectionIndex, '--seg-count': visibleSectionOptions.length, '--seg-dir': sectionSlideDir }"
     >
       <span class="hub-tab-thumb" :class="{ 'is-gliding': sectionGliding }" aria-hidden="true" />
       <button
-        v-for="opt in sectionOptions"
+        v-for="opt in visibleSectionOptions"
         :key="opt.id"
         type="button"
         role="tab"

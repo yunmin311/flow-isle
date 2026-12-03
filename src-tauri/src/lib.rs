@@ -82,6 +82,454 @@ fn get_local_audio_path<R: Runtime>(app: AppHandle<R>) -> Result<String, String>
     ))
 }
 
+// ==== 机内真·自动更新（检查 Release、拉取更新日志、带进度下载并原子自替换重启） ====
+
+const UPDATE_REPO: &str = "yunmin311/flow-isle";
+
+#[derive(serde::Serialize, Clone)]
+struct InAppUpdateInfo {
+    current_version: String,
+    latest_version: String,
+    tag: String,
+    has_update: bool,
+    release_notes: String,
+    published_at: String,
+    html_url: String,
+    asset_name: Option<String>,
+    asset_url: Option<String>,
+    asset_size: u64,
+}
+
+#[derive(serde::Serialize, Clone)]
+struct UpdateDownloadProgress {
+    stage: &'static str,
+    percent: u8,
+    downloaded: u64,
+    total: u64,
+    message: String,
+}
+
+fn parse_semver_parts(v: &str) -> Vec<u32> {
+    v.trim()
+        .trim_start_matches(|c| c == 'v' || c == 'V')
+        .split(['+', '-'])
+        .next()
+        .unwrap_or("")
+        .split('.')
+        .map(|part| part.parse::<u32>().unwrap_or(0))
+        .collect()
+}
+
+fn is_newer_semver(latest: &str, current: &str) -> bool {
+    let a = parse_semver_parts(latest);
+    let b = parse_semver_parts(current);
+    let len = a.len().max(b.len());
+    for i in 0..len {
+        let av = *a.get(i).unwrap_or(&0);
+        let bv = *b.get(i).unwrap_or(&0);
+        if av != bv {
+            return av > bv;
+        }
+    }
+    false
+}
+
+#[cfg(target_os = "windows")]
+fn curl_fetch_string(url: &str, accept_json: bool) -> Result<String, String> {
+    use std::os::windows::process::CommandExt;
+    let mut cmd = std::process::Command::new("curl.exe");
+    cmd.args([
+        "--http1.1",
+        "-sSL",
+        "--fail",
+        "--connect-timeout",
+        "10",
+        "--max-time",
+        "20",
+        "-H",
+        "User-Agent: FlowIsle-Updater",
+    ]);
+    if accept_json {
+        cmd.args(["-H", "Accept: application/vnd.github+json"]);
+    }
+    if let Some(proxy) = get_update_proxy() {
+        cmd.args(["-x", &proxy]);
+    }
+    cmd.arg(url).creation_flags(CREATE_NO_WINDOW);
+    let out = cmd.output().map_err(|e| format!("无法启动 curl: {e}"))?;
+    if !out.status.success() {
+        let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
+        return Err(if err.is_empty() {
+            format!("网络请求失败（退出码 {:?}）", out.status.code())
+        } else {
+            err
+        });
+    }
+    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+#[tauri::command]
+async fn check_inapp_update(app: AppHandle) -> Result<InAppUpdateInfo, String> {
+    let current_version = app.package_info().version.to_string();
+    tauri::async_runtime::spawn_blocking(move || {
+        #[cfg(target_os = "windows")]
+        {
+            let api_url = format!("https://api.github.com/repos/{UPDATE_REPO}/releases/latest");
+            let fallback_url = format!("https://github.com/{UPDATE_REPO}/releases/latest");
+            if let Ok(raw) = curl_fetch_string(&api_url, true) {
+                if let Ok(val) = serde_json::from_str::<serde_json::Value>(&raw) {
+                    let tag = val.get("tag_name").and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
+                    if !tag.is_empty() {
+                        let latest_version = tag.trim_start_matches(['v', 'V']).to_string();
+                        let release_notes = val.get("body").and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
+                        let published_at = val.get("published_at").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                        let html_url = val
+                            .get("html_url")
+                            .and_then(|v| v.as_str())
+                            .filter(|s| !s.is_empty())
+                            .unwrap_or(&fallback_url)
+                            .to_string();
+                        let mut chosen_asset: Option<(String, String, u64)> = None;
+                        if let Some(assets) = val.get("assets").and_then(|v| v.as_array()) {
+                            for asset in assets {
+                                let name = asset.get("name").and_then(|v| v.as_str()).unwrap_or("");
+                                let dl = asset.get("browser_download_url").and_then(|v| v.as_str()).unwrap_or("");
+                                let size = asset.get("size").and_then(|v| v.as_u64()).unwrap_or(0);
+                                let lower = name.to_ascii_lowercase();
+                                if dl.is_empty() {
+                                    continue;
+                                }
+                                if lower.ends_with(".zip") && (lower.contains("portable") || lower.contains("windows")) {
+                                    chosen_asset = Some((name.to_string(), dl.to_string(), size));
+                                    break;
+                                }
+                                if chosen_asset.is_none() && (lower.ends_with(".zip") || lower.ends_with(".exe")) {
+                                    chosen_asset = Some((name.to_string(), dl.to_string(), size));
+                                }
+                            }
+                        }
+                        let (asset_name, asset_url, asset_size) = match chosen_asset {
+                            Some((n, u, s)) => (Some(n), Some(u), s),
+                            None => (None, None, 0),
+                        };
+                        return Ok(InAppUpdateInfo {
+                            has_update: is_newer_semver(&latest_version, &current_version),
+                            current_version,
+                            latest_version,
+                            tag,
+                            release_notes,
+                            published_at,
+                            html_url,
+                            asset_name,
+                            asset_url,
+                            asset_size,
+                        });
+                    }
+                }
+            }
+
+            // API 受限时降级到 Atom feed（无限额）
+            let atom_url = format!("https://github.com/{UPDATE_REPO}/releases.atom");
+            let xml = curl_fetch_string(&atom_url, false)
+                .map_err(|_| "网络无法访问 GitHub，请检查网络或代理后重试".to_string())?;
+            let entry = xml
+                .split("<entry>")
+                .nth(1)
+                .and_then(|s| s.split("</entry>").next())
+                .ok_or_else(|| "未找到远端发布记录".to_string())?;
+            let id_block = entry
+                .split("<id>")
+                .nth(1)
+                .and_then(|s| s.split("</id>").next())
+                .unwrap_or("");
+            let tag = id_block.rsplit('/').next().unwrap_or("").trim().to_string();
+            if tag.is_empty() {
+                return Err("无法解析最新版本号".to_string());
+            }
+            let latest_version = tag.trim_start_matches(['v', 'V']).to_string();
+            let portable_name = format!("FlowIsle-{tag}-windows-x64-portable.zip");
+            let portable_url = format!("https://github.com/{UPDATE_REPO}/releases/download/{tag}/{portable_name}");
+            Ok(InAppUpdateInfo {
+                has_update: is_newer_semver(&latest_version, &current_version),
+                current_version,
+                latest_version,
+                tag: tag.clone(),
+                release_notes: String::new(),
+                published_at: String::new(),
+                html_url: format!("https://github.com/{UPDATE_REPO}/releases/tag/{tag}"),
+                asset_name: Some(portable_name),
+                asset_url: Some(portable_url),
+                asset_size: 0,
+            })
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            Err(format!("当前平台暂不支持自动更新（当前 v{current_version}）"))
+        }
+    })
+    .await
+    .map_err(|e| format!("检查更新失败: {e}"))?
+}
+
+#[cfg(target_os = "windows")]
+fn find_exe_recursive(dir: &std::path::Path) -> Option<std::path::PathBuf> {
+    let entries = std::fs::read_dir(dir).ok()?;
+    let mut fallback = None;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            if let Some(found) = find_exe_recursive(&path) {
+                return Some(found);
+            }
+        } else if let Some(ext) = path.extension() {
+            if ext.eq_ignore_ascii_case("exe") {
+                let name = path.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
+                if name.contains("focus-island") || name.contains("flowisle") {
+                    return Some(path);
+                }
+                fallback.get_or_insert(path);
+            }
+        }
+    }
+    fallback
+}
+
+#[tauri::command]
+async fn download_and_install_update(
+    app: AppHandle,
+    asset_url: String,
+    asset_name: String,
+    expected_size: Option<u64>,
+) -> Result<(), String> {
+    let clean_url = asset_url.trim().to_string();
+    let allowed_prefix = format!("https://github.com/{UPDATE_REPO}/releases/download/");
+    if !clean_url.starts_with(&allowed_prefix)
+        && !clean_url.starts_with("https://objects.githubusercontent.com/")
+        && !clean_url.starts_with("https://release-assets.githubusercontent.com/")
+    {
+        return Err("更新包下载地址不在受信任的 GitHub Release 域名内".to_string());
+    }
+
+    let app_for_task = app.clone();
+    let total_size = expected_size.unwrap_or(0);
+    tauri::async_runtime::spawn_blocking(move || {
+        #[cfg(target_os = "windows")]
+        {
+            use std::io::Read;
+            use std::os::windows::process::CommandExt;
+            use std::sync::{
+                atomic::{AtomicBool, Ordering},
+                Arc,
+            };
+
+            let emit_progress = |stage: &'static str, percent: u8, downloaded: u64, message: &str| {
+                let _ = app_for_task.emit(
+                    "update-download-progress",
+                    UpdateDownloadProgress {
+                        stage,
+                        percent,
+                        downloaded,
+                        total: total_size,
+                        message: message.to_string(),
+                    },
+                );
+            };
+
+            let stamp = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_millis())
+                .unwrap_or(0);
+            let staging_dir = std::env::temp_dir().join(format!("flowisle-update-{stamp}"));
+            std::fs::create_dir_all(&staging_dir).map_err(|e| format!("无法创建临时更新目录: {e}"))?;
+
+            let safe_name = std::path::Path::new(asset_name.trim())
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .filter(|n| !n.is_empty())
+                .unwrap_or_else(|| "flowisle-update.zip".to_string());
+            let download_path = staging_dir.join(&safe_name);
+
+            emit_progress("downloading", 2, 0, "正在连接 GitHub 下载更新包...");
+
+            let done_flag = Arc::new(AtomicBool::new(false));
+            let done_clone = done_flag.clone();
+            let dl_watch_path = download_path.clone();
+            let app_progress = app_for_task.clone();
+            let progress_handle = std::thread::spawn(move || {
+                while !done_clone.load(Ordering::Relaxed) {
+                    std::thread::sleep(std::time::Duration::from_millis(220));
+                    if let Ok(meta) = std::fs::metadata(&dl_watch_path) {
+                        let bytes = meta.len();
+                        let pct = if total_size > 0 {
+                            ((bytes.saturating_mul(90) / total_size).min(90) as u8).max(4)
+                        } else {
+                            let est = (bytes / 90_000).min(88) as u8;
+                            est.max(4)
+                        };
+                        let mb = bytes as f64 / (1024.0 * 1024.0);
+                        let msg = if total_size > 0 {
+                            format!("正在下载更新包… {mb:.1} / {:.1} MB", total_size as f64 / (1024.0 * 1024.0))
+                        } else {
+                            format!("正在下载更新包… {mb:.1} MB")
+                        };
+                        let _ = app_progress.emit(
+                            "update-download-progress",
+                            UpdateDownloadProgress {
+                                stage: "downloading",
+                                percent: pct,
+                                downloaded: bytes,
+                                total: total_size,
+                                message: msg,
+                            },
+                        );
+                    }
+                }
+            });
+
+            let mut cmd = std::process::Command::new("curl.exe");
+            cmd.args([
+                "--http1.1",
+                "-sSL",
+                "--fail",
+                "--connect-timeout",
+                "15",
+                "--max-time",
+                "180",
+                "-H",
+                "User-Agent: FlowIsle-Updater",
+                "-o",
+            ]);
+            cmd.arg(&download_path);
+            if let Some(proxy) = get_update_proxy() {
+                cmd.args(["-x", &proxy]);
+            }
+            cmd.arg(&clean_url).creation_flags(CREATE_NO_WINDOW);
+            let output = cmd.output();
+            done_flag.store(true, Ordering::Relaxed);
+            let _ = progress_handle.join();
+
+            let out = output.map_err(|e| format!("下载进程启动失败: {e}"))?;
+            if !out.status.success() {
+                let _ = std::fs::remove_dir_all(&staging_dir);
+                let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
+                return Err(if err.is_empty() {
+                    "更新包下载失败，可点击「手动下载」前往 Release 页面".to_string()
+                } else {
+                    format!("下载失败：{err}")
+                });
+            }
+
+            let downloaded_bytes = std::fs::metadata(&download_path).map(|m| m.len()).unwrap_or(0);
+            emit_progress("extracting", 94, downloaded_bytes, "正在解压并校验新版可执行文件...");
+
+            let new_exe_path = if safe_name.to_ascii_lowercase().ends_with(".zip") {
+                let extract_dir = staging_dir.join("extracted");
+                std::fs::create_dir_all(&extract_dir).map_err(|e| format!("创建解压目录失败: {e}"))?;
+                let zip_str = download_path.to_string_lossy().replace('\'', "''");
+                let ext_str = extract_dir.to_string_lossy().replace('\'', "''");
+                let ps_out = std::process::Command::new("powershell.exe")
+                    .args([
+                        "-NoProfile",
+                        "-NonInteractive",
+                        "-Command",
+                        &format!("Expand-Archive -LiteralPath '{zip_str}' -DestinationPath '{ext_str}' -Force"),
+                    ])
+                    .creation_flags(CREATE_NO_WINDOW)
+                    .output()
+                    .map_err(|e| format!("解压更新包失败: {e}"))?;
+                if !ps_out.status.success() {
+                    let _ = std::fs::remove_dir_all(&staging_dir);
+                    return Err("解压更新包失败，压缩包可能已损坏".to_string());
+                }
+                find_exe_recursive(&extract_dir)
+                    .ok_or_else(|| "更新包中未找到可执行的 FlowIsle 程序".to_string())?
+            } else {
+                download_path.clone()
+            };
+
+            // 校验 PE 文件头（MZ）与最小体积（>= 2MB），杜绝 404 HTML 或截断文件覆盖主程序
+            let exe_size = std::fs::metadata(&new_exe_path).map(|m| m.len()).unwrap_or(0);
+            let mut magic = [0u8; 2];
+            let valid_pe = std::fs::File::open(&new_exe_path)
+                .and_then(|mut f| f.read_exact(&mut magic))
+                .is_ok()
+                && magic == *b"MZ"
+                && exe_size >= 2_000_000;
+            if !valid_pe {
+                let _ = std::fs::remove_dir_all(&staging_dir);
+                return Err("下载文件校验未通过（非有效 Windows 可执行程序）".to_string());
+            }
+
+            let current_exe = std::env::current_exe().map_err(|e| format!("无法获取当前程序路径: {e}"))?;
+            let current_pid = std::process::id();
+            let script_path = staging_dir.join("apply-update.ps1");
+            let esc = |p: &std::path::Path| p.to_string_lossy().replace('\'', "''");
+            let ps_script = format!(
+                "$ErrorActionPreference = 'Stop'\n\
+                 $pidToWait = {current_pid}\n\
+                 for ($i = 0; $i -lt 50; $i++) {{\n\
+                   if (-not (Get-Process -Id $pidToWait -ErrorAction SilentlyContinue)) {{ break }}\n\
+                   Start-Sleep -Milliseconds 300\n\
+                 }}\n\
+                 $target = '{target}'\n\
+                 $source = '{source}'\n\
+                 $backup = \"$target.bak\"\n\
+                 Copy-Item -LiteralPath $target -Destination $backup -Force -ErrorAction SilentlyContinue\n\
+                 $copied = $false\n\
+                 for ($j = 0; $j -lt 12; $j++) {{\n\
+                   try {{\n\
+                     Copy-Item -LiteralPath $source -Destination $target -Force\n\
+                     $copied = $true\n\
+                     break\n\
+                   }} catch {{\n\
+                     Start-Sleep -Milliseconds 350\n\
+                   }}\n\
+                 }}\n\
+                 if (-not $copied -and (Test-Path -LiteralPath $backup)) {{\n\
+                   Copy-Item -LiteralPath $backup -Destination $target -Force -ErrorAction SilentlyContinue\n\
+                 }}\n\
+                 Start-Process -FilePath $target\n\
+                 Start-Sleep -Seconds 2\n\
+                 Remove-Item -LiteralPath '{staging}' -Recurse -Force -ErrorAction SilentlyContinue\n",
+                target = esc(&current_exe),
+                source = esc(&new_exe_path),
+                staging = esc(&staging_dir),
+            );
+            std::fs::write(&script_path, ps_script).map_err(|e| format!("写入更新脚本失败: {e}"))?;
+
+            emit_progress("restarting", 100, downloaded_bytes, "校验通过，正在自动替换并重启 FlowIsle...");
+
+            std::process::Command::new("powershell.exe")
+                .args([
+                    "-NoProfile",
+                    "-NonInteractive",
+                    "-WindowStyle",
+                    "Hidden",
+                    "-ExecutionPolicy",
+                    "Bypass",
+                    "-File",
+                ])
+                .arg(&script_path)
+                .creation_flags(CREATE_NO_WINDOW)
+                .spawn()
+                .map_err(|e| format!("无法启动自动替换脚本: {e}"))?;
+
+            std::thread::sleep(std::time::Duration::from_millis(260));
+            app_for_task.exit(0);
+            Ok(())
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            let _ = app_for_task;
+            let _ = asset_name;
+            let _ = total_size;
+            Err("当前仅支持 Windows 机内热更新".to_string())
+        }
+    })
+    .await
+    .map_err(|e| format!("更新流程异常: {e}"))?
+}
+
 #[tauri::command]
 fn get_update_proxy() -> Option<String> {
     // 1. 优先从环境变量读取（支持终端启动场景）
@@ -1026,17 +1474,85 @@ fn is_dragging_near_island<R: Runtime>(window: &WebviewWindow<R>) -> bool {
         && my <= (layout.y + layout.h) as f64 + pad_bottom
 }
 
+#[cfg(target_os = "windows")]
+fn is_foreground_fullscreen_cached() -> bool {
+    use std::sync::Mutex;
+    use std::time::Instant;
+    use windows::Win32::Foundation::RECT;
+    use windows::Win32::Graphics::Gdi::{
+        GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST,
+    };
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GetClassNameW, GetForegroundWindow, GetWindowRect, GetWindowThreadProcessId, IsWindowVisible,
+    };
+
+    static CACHE: Mutex<Option<(Instant, bool)>> = Mutex::new(None);
+    if let Ok(slot) = CACHE.lock() {
+        if let Some((at, val)) = *slot {
+            if at.elapsed().as_millis() < 400 {
+                return val;
+            }
+        }
+    }
+
+    let result = unsafe {
+        let hwnd = GetForegroundWindow();
+        if hwnd.0.is_null() || !IsWindowVisible(hwnd).as_bool() {
+            false
+        } else {
+            let mut pid = 0u32;
+            GetWindowThreadProcessId(hwnd, Some(&mut pid));
+            if pid == std::process::id() {
+                false
+            } else {
+                let mut cls_buf = [0u16; 64];
+                let len = GetClassNameW(hwnd, &mut cls_buf) as usize;
+                let cls = String::from_utf16_lossy(&cls_buf[..len]);
+                if matches!(cls.as_str(), "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd") {
+                    false
+                } else {
+                    let mut rect = RECT::default();
+                    let monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+                    let mut mi = MONITORINFO {
+                        cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+                        ..Default::default()
+                    };
+                    if GetWindowRect(hwnd, &mut rect).is_ok()
+                        && !monitor.0.is_null()
+                        && GetMonitorInfoW(monitor, &mut mi).as_bool()
+                    {
+                        let m = mi.rcMonitor;
+                        rect.left <= m.left
+                            && rect.top <= m.top
+                            && rect.right >= m.right
+                            && rect.bottom >= m.bottom
+                    } else {
+                        false
+                    }
+                }
+            }
+        }
+    };
+
+    if let Ok(mut slot) = CACHE.lock() {
+        *slot = Some((Instant::now(), result));
+    }
+    result
+}
+
 #[derive(serde::Serialize)]
 struct IslandInputState {
     over: bool,
     clicked: bool,
     over_peek: bool,
     drag_near: bool,
+    fullscreen: bool,
 }
 
 /// 舞台永远点击穿透，输入由该轮询判定。
 /// 点击判定使用鼠标钩子记录的坐标，落在岛矩形内才算点击刘海；
-/// 拖住文件靠近屏幕顶边时返回 drag_near=true，临时开放拖放接收区。
+/// 拖住文件靠近屏幕顶边时返回 drag_near=true，临时开放拖放接收区；
+/// 同时以 400ms 缓存检测前台全屏游戏/视频，供前端自动避让。
 #[tauri::command]
 fn poll_island_input<R: Runtime>(window: WebviewWindow<R>, pad: f64) -> IslandInputState {
     let over = is_mouse_over_island_inner(&window, pad);
@@ -1045,11 +1561,12 @@ fn poll_island_input<R: Runtime>(window: WebviewWindow<R>, pad: f64) -> IslandIn
     {
         let clicked = take_pending_click_inside(&window, pad);
         let drag_near = is_dragging_near_island(&window);
-        IslandInputState { over, clicked, over_peek, drag_near }
+        let fullscreen = is_foreground_fullscreen_cached();
+        IslandInputState { over, clicked, over_peek, drag_near, fullscreen }
     }
     #[cfg(not(target_os = "windows"))]
     {
-        IslandInputState { over, clicked: false, over_peek, drag_near: false }
+        IslandInputState { over, clicked: false, over_peek, drag_near: false, fullscreen: false }
     }
 }
 
@@ -2786,6 +3303,8 @@ pub fn run() {
             get_macos_update_health,
             get_local_audio_path,
             get_update_proxy,
+            check_inapp_update,
+            download_and_install_update,
             ensure_ytdlp,
             resolve_audio_url,
             import_media_entries,
@@ -3007,5 +3526,13 @@ mod radio_error_tests {
     fn summarizes_timeout_and_forbidden_cleanly() {
         assert!(summarize_ytdlp_error("ERROR: read operation timed out").contains("超时"));
         assert!(summarize_ytdlp_error("ERROR: HTTP Error 412: Precondition Failed").contains("防盗链"));
+    }
+
+    #[test]
+    fn compares_semver_versions_accurately() {
+        assert!(super::is_newer_semver("3.1.0", "3.0.0"));
+        assert!(super::is_newer_semver("v3.0.1", "3.0.0"));
+        assert!(!super::is_newer_semver("v3.0.0", "3.0.0"));
+        assert!(!super::is_newer_semver("2.11.0", "3.0.0"));
     }
 }

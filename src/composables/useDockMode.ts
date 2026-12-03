@@ -13,6 +13,7 @@ const panelVisible = ref(false)
 const islandHover = ref(false)
 const peekHover = ref(false)
 const dragNear = ref(false)
+const fullscreenActive = ref(false)
 let pollTimer: ReturnType<typeof setInterval> | null = null
 let collapseTimer: ReturnType<typeof setTimeout> | null = null
 let watchInstalled = false
@@ -50,8 +51,9 @@ export function useDockMode() {
     return 'var(--idle-color)'
   })
 
-let pollInFlight = false
+  let pollInFlight = false
   let lastClickThrough: boolean | null = null
+  let lastIslandVisible: boolean | null = null
   let clickWakeListenerInstalled = false
 
   async function pollOnce() {
@@ -60,12 +62,21 @@ let pollInFlight = false
       islandHover.value = false
       peekHover.value = false
       dragNear.value = false
+      fullscreenActive.value = false
       if (dockExpanded.value) dockExpanded.value = false
       return
     }
     pollInFlight = true
     try {
-      const input = await invoke<{ over: boolean; clicked: boolean; over_peek: boolean; drag_near?: boolean }>('poll_island_input', { pad: 2 })
+      const input = await invoke<{ over: boolean; clicked: boolean; over_peek: boolean; drag_near?: boolean; fullscreen?: boolean }>('poll_island_input', { pad: 2 })
+      fullscreenActive.value = Boolean(input.fullscreen)
+      if (settings.value.hideInFullscreen && fullscreenActive.value && !panelVisible.value) {
+        islandHover.value = false
+        peekHover.value = false
+        dragNear.value = false
+        if (dockExpanded.value) dockExpanded.value = false
+        return
+      }
       islandHover.value = input.over
       peekHover.value = input.over_peek
       dragNear.value = Boolean(input.drag_near)
@@ -169,9 +180,13 @@ let pollInFlight = false
       })
     })
 
-    // 完全隐藏模式：灵动岛窗口整体隐藏（面板仍可通过快捷键/托盘打开）
+    // 完全隐藏模式 / 全屏游戏视频自动避让：灵动岛窗口整体隐藏（面板仍可通过快捷键/托盘打开）
     watchEffect(() => {
-      void invoke('set_island_visible', { visible: !hiddenMode.value })
+      const hiddenByFullscreen = settings.value.hideInFullscreen && fullscreenActive.value && !panelVisible.value
+      const visible = !hiddenMode.value && !hiddenByFullscreen
+      if (visible === lastIslandVisible) return
+      lastIslandVisible = visible
+      void invoke('set_island_visible', { visible })
     })
   }
 

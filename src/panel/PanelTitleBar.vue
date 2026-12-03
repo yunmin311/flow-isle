@@ -27,17 +27,25 @@ const titlebarEmote = computed<CompanionEmoteKind | null>(() => {
   return null
 })
 
-const props = defineProps<{
-  title?: string
-  isBrand?: boolean
-  icon?: TitleIconSpec
-  searchQuery?: string
-  searchPlaceholder?: string
-  showSearch?: boolean
-  clipboardActive?: boolean
-  radioActive?: boolean
-  settingsActive?: boolean
-}>()
+const props = withDefaults(
+  defineProps<{
+    title?: string
+    isBrand?: boolean
+    icon?: TitleIconSpec
+    searchQuery?: string
+    searchPlaceholder?: string
+    showSearch?: boolean
+    showClipboard?: boolean
+    showRadio?: boolean
+    clipboardActive?: boolean
+    radioActive?: boolean
+    settingsActive?: boolean
+  }>(),
+  {
+    showClipboard: true,
+    showRadio: true,
+  },
+)
 
 const emit = defineEmits<{
   close: []
@@ -124,11 +132,12 @@ const displayIcon = computed(() => props.icon ?? fallbackIcon)
 
     <div class="titlebar-actions">
       <button
+        v-if="showClipboard"
         type="button"
         class="titlebar-util-btn"
         :class="{ active: clipboardActive }"
-        aria-label="剪贴板历史"
-        title="剪贴板历史（文本 · 截图）"
+        aria-label="剪贴板暂存"
+        title="剪贴板暂存（文本 · 截图 · 文件）"
         @click="emit('openClipboard')"
       >
         <svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -140,6 +149,7 @@ const displayIcon = computed(() => props.icon ?? fallbackIcon)
       </button>
 
       <button
+        v-if="showRadio"
         type="button"
         class="titlebar-util-btn"
         :class="{ active: radioActive, 'is-playing': radioPlaying }"

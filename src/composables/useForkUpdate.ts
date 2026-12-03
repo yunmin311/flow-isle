@@ -1,13 +1,31 @@
 import { computed, ref } from 'vue'
 import { getVersion } from '@tauri-apps/api/app'
 import { invoke } from '@tauri-apps/api/core'
+import { listen } from '@tauri-apps/api/event'
 import { open } from '@tauri-apps/plugin-shell'
 
-// FlowIsle 更新检查：只查自己的 Release 并跳转下载，不做应用内替换
+export interface InAppUpdateInfo {
+  current_version: string
+  latest_version: string
+  tag: string
+  has_update: boolean
+  release_notes: string
+  published_at: string
+  html_url: string
+  asset_name: string | null
+  asset_url: string | null
+  asset_size: number
+}
+
+export interface UpdateDownloadProgress {
+  stage: 'downloading' | 'extracting' | 'restarting'
+  percent: number
+  downloaded: number
+  total: number
+  message: string
+}
+
 const REPO = 'yunmin311/flow-isle'
-const API_URL = `https://api.github.com/repos/${REPO}/releases/latest`
-// API 有 60 次/小时限额且国内常被 403；Atom 订阅没有限额，优先使用
-const ATOM_URL = `https://github.com/${REPO}/releases.atom`
 const RELEASES_URL = `https://github.com/${REPO}/releases/latest`
 const CHECK_INTERVAL_MS = 12 * 60 * 60 * 1000
 const LAST_CHECK_KEY = 'focus-island:fork-update-check'
@@ -15,29 +33,18 @@ const LAST_CHECK_KEY = 'focus-island:fork-update-check'
 const checking = ref(false)
 const checked = ref(false)
 const available = ref(false)
+const installing = ref(false)
 const latestTag = ref('')
 const latestUrl = ref('')
+const releaseNotes = ref('')
+const publishedAt = ref('')
+const assetName = ref<string | null>(null)
+const assetUrl = ref<string | null>(null)
+const assetSize = ref(0)
 const error = ref<string | null>(null)
 const currentVersion = ref('')
-
-function parseVersion(v: string): number[] {
-  return v
-    .replace(/^v/i, '')
-    .split(/[+-]/)[0]
-    .split('.')
-    .map(n => Number.parseInt(n, 10) || 0)
-}
-
-function isNewer(latest: string, current: string): boolean {
-  const a = parseVersion(latest)
-  const b = parseVersion(current)
-  const len = Math.max(a.length, b.length)
-  for (let i = 0; i < len; i += 1) {
-    const diff = (a[i] ?? 0) - (b[i] ?? 0)
-    if (diff !== 0) return diff > 0
-  }
-  return false
-}
+const downloadProgress = ref<UpdateDownloadProgress | null>(null)
+let progressListenerInstalled = false
 
 async function loadCurrentVersion() {
   if (currentVersion.value) return
@@ -48,35 +55,20 @@ async function loadCurrentVersion() {
   }
 }
 
-async function fetchLatestFromAtom(): Promise<{ tag: string; url: string } | null> {
-  const xml = await invoke<string>('http_get_text', { url: ATOM_URL })
-  const entry = xml.match(/<entry>([\s\S]*?)<\/entry>/i)?.[1]
-  if (!entry) return null
-
-  // id 形如 tag:github.com,2008:Repository/1430644631/v2.9.0
-  const tag = entry.match(/<id>[^<]*?\/([^/<]+)<\/id>/i)?.[1] ?? ''
-  if (!tag) return null
-
-  const link =
-    entry.match(/<link[^>]*rel="alternate"[^>]*href="([^"]+)"/i)?.[1]
-    ?? entry.match(/<link[^>]*href="([^"]+)"[^>]*rel="alternate"/i)?.[1]
-    ?? RELEASES_URL
-
-  return { tag, url: link }
-}
-
-async function fetchLatestFromApi(): Promise<{ tag: string; url: string } | null> {
-  const res = await fetch(API_URL, { headers: { Accept: 'application/vnd.github+json' } })
-  if (res.status === 404) return null
-  if (res.status === 403) throw new Error('GitHub 访问受限（403），请稍后重试')
-  if (!res.ok) throw new Error(`GitHub ${res.status}`)
-  const data = (await res.json()) as { tag_name?: string; html_url?: string }
-  if (!data.tag_name) return null
-  return { tag: data.tag_name, url: data.html_url || RELEASES_URL }
+function ensureProgressListener() {
+  if (progressListenerInstalled || typeof window === 'undefined' || !('__TAURI_INTERNALS__' in window)) return
+  progressListenerInstalled = true
+  listen<UpdateDownloadProgress>('update-download-progress', ({ payload }) => {
+    if (payload) {
+      downloadProgress.value = payload
+    }
+  }).catch(() => {
+    progressListenerInstalled = false
+  })
 }
 
 export async function checkForkUpdate(force = false) {
-  if (checking.value) return
+  if (checking.value || installing.value) return
   const last = Number(localStorage.getItem(LAST_CHECK_KEY) || 0)
   if (!force && Date.now() - last < CHECK_INTERVAL_MS) return
 
@@ -84,34 +76,59 @@ export async function checkForkUpdate(force = false) {
   error.value = null
   try {
     await loadCurrentVersion()
-
-    let latest: { tag: string; url: string } | null = null
-    try {
-      latest = await fetchLatestFromAtom()
-    } catch {
-      // Atom 拉取失败时再试 API
-      latest = await fetchLatestFromApi()
-    }
-
+    const info = await invoke<InAppUpdateInfo>('check_inapp_update')
     localStorage.setItem(LAST_CHECK_KEY, String(Date.now()))
     checked.value = true
-
-    if (!latest) {
-      available.value = false
-      return
-    }
-
-    latestTag.value = latest.tag
-    latestUrl.value = latest.url
-    available.value =
-      !!latestTag.value && !!currentVersion.value && isNewer(latestTag.value, currentVersion.value)
+    currentVersion.value = info.current_version || currentVersion.value
+    latestTag.value = info.tag
+    latestUrl.value = info.html_url || RELEASES_URL
+    releaseNotes.value = info.release_notes || ''
+    publishedAt.value = info.published_at || ''
+    assetName.value = info.asset_name
+    assetUrl.value = info.asset_url
+    assetSize.value = info.asset_size || 0
+    available.value = Boolean(info.has_update)
   } catch (e) {
     const msg = typeof e === 'string' ? e : (e as Error).message || '检查失败'
     error.value = msg.includes('403')
       ? 'GitHub 访问受限（403），请稍后重试'
-      : '网络无法访问 GitHub，请稍后重试'
+      : msg.includes('网络')
+        ? msg
+        : '网络无法访问 GitHub，请稍后重试'
   } finally {
     checking.value = false
+  }
+}
+
+export async function installInAppUpdate(): Promise<boolean> {
+  if (installing.value) return false
+  if (!assetUrl.value || !assetName.value) {
+    openLatestRelease()
+    return false
+  }
+  ensureProgressListener()
+  installing.value = true
+  error.value = null
+  downloadProgress.value = {
+    stage: 'downloading',
+    percent: 1,
+    downloaded: 0,
+    total: assetSize.value,
+    message: '正在准备下载更新包…',
+  }
+  try {
+    await invoke('download_and_install_update', {
+      assetUrl: assetUrl.value,
+      assetName: assetName.value,
+      expectedSize: assetSize.value > 0 ? assetSize.value : null,
+    })
+    return true
+  } catch (e) {
+    const msg = typeof e === 'string' ? e : (e as Error).message || '更新安装失败'
+    error.value = msg
+    installing.value = false
+    downloadProgress.value = null
+    return false
   }
 }
 
@@ -121,34 +138,46 @@ export function openLatestRelease() {
 
 export function useForkUpdate() {
   void loadCurrentVersion()
+  ensureProgressListener()
+
+  const canInAppInstall = computed(() => Boolean(available.value && assetUrl.value && assetName.value))
 
   const statusText = computed(() => {
-    if (checking.value) return '正在检查…'
+    if (installing.value && downloadProgress.value) return downloadProgress.value.message
+    if (checking.value) return '正在检查远端 Release…'
     if (error.value) return `检查失败：${error.value}`
     if (!checked.value) {
       return currentVersion.value ? `当前 v${currentVersion.value} · 点击检查更新` : '尚未检查'
     }
     if (available.value) {
       return currentVersion.value
-        ? `当前 v${currentVersion.value} · 发现新版本 ${latestTag.value}`
+        ? `当前 v${currentVersion.value} → 发现新版本 ${latestTag.value}`
         : `发现新版本 ${latestTag.value}`
     }
     if (currentVersion.value && latestTag.value && latestTag.value.replace(/^v/i, '') !== currentVersion.value) {
       return `当前 v${currentVersion.value}（远端最新 ${latestTag.value}）`
     }
-    return currentVersion.value ? `已是最新（v${currentVersion.value}）` : '已是最新'
+    return currentVersion.value ? `已是最新版本（v${currentVersion.value}）` : '已是最新版本'
   })
 
   return {
     checking,
     checked,
     available,
+    installing,
+    canInAppInstall,
     latestTag,
     latestUrl,
+    releaseNotes,
+    publishedAt,
+    assetName,
+    assetSize,
+    downloadProgress,
     error,
     currentVersion,
     statusText,
     check: checkForkUpdate,
+    install: installInAppUpdate,
     openLatest: openLatestRelease,
   }
 }

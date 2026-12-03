@@ -28,6 +28,20 @@ export type PanelGlass = 'bright' | 'frost' | 'acrylic'
 /** 未读消息徽标显示模式：关闭（零焦虑）/ 柔和微点（无数字）/ 显示未读数 */
 export type UnreadBadgeMode = 'off' | 'dot' | 'count'
 
+export interface EnabledModules {
+  radio: boolean
+  clipboard: boolean
+  notifications: boolean
+  counters: boolean
+}
+
+export const DEFAULT_ENABLED_MODULES: EnabledModules = {
+  radio: true,
+  clipboard: true,
+  notifications: true,
+  counters: true,
+}
+
 export const PANEL_WIDTH_MIN = 340
 export const PANEL_WIDTH_MAX = 560
 export const PANEL_HEIGHT_MIN = 480
@@ -65,6 +79,8 @@ export interface Settings {
   islandDisplayMode: IslandDisplayMode  // 灵动岛显示方式：常驻 / 边缘停靠 / 完全隐藏
   panelGlass: PanelGlass      // 面板玻璃质感
   unreadBadgeMode: UnreadBadgeMode // 未读消息红点模式：off / dot / count
+  hideInFullscreen: boolean  // 全屏游戏/视频时自动隐匿灵动岛
+  enabledModules: EnabledModules // 按需裁剪可选模块
   notchClickOpensPanel: boolean // 点击刘海/胶囊是否打开面板（关闭则仅快捷键/托盘）
   focusDuration: number
   breakDuration: number
@@ -188,6 +204,8 @@ const DEFAULT_SETTINGS: Settings = {
   islandDisplayMode: 'dock',
   panelGlass: 'frost',
   unreadBadgeMode: 'off',
+  hideInFullscreen: true,
+  enabledModules: { ...DEFAULT_ENABLED_MODULES },
   notchClickOpensPanel: true,
   focusDuration: 25,
   breakDuration: 5,
@@ -243,6 +261,17 @@ function normalizePanelWidth(value: unknown): number {
 function normalizePanelHeight(value: unknown): number {
   const num = typeof value === 'number' && Number.isFinite(value) ? Math.round(value) : 600
   return Math.min(PANEL_HEIGHT_MAX, Math.max(PANEL_HEIGHT_MIN, num))
+}
+
+function normalizeEnabledModules(raw: unknown): EnabledModules {
+  if (!raw || typeof raw !== 'object') return { ...DEFAULT_ENABLED_MODULES }
+  const obj = raw as Partial<EnabledModules>
+  return {
+    radio: obj.radio !== false,
+    clipboard: obj.clipboard !== false,
+    notifications: obj.notifications !== false,
+    counters: obj.counters !== false,
+  }
 }
 
 export function resolveColorMode(mode: ColorMode): 'dark' | 'light' {
@@ -423,6 +452,8 @@ async function load() {
       colorMode: normalizeColorMode(parsed.colorMode),
       panelGlass: normalizePanelGlass(parsed.panelGlass),
       unreadBadgeMode: normalizeUnreadBadgeMode(parsed.unreadBadgeMode),
+      hideInFullscreen: parsed.hideInFullscreen !== false,
+      enabledModules: normalizeEnabledModules(parsed.enabledModules),
       panelWidth: normalizePanelWidth(parsed.panelWidth),
       panelHeight: normalizePanelHeight(parsed.panelHeight),
       ...(legacyOpacity ? { islandOpacity: 0.92, panelOpacity: 0.92, settingsVersion: 2 } : {}),
@@ -490,6 +521,8 @@ function applyExternalSettings(newSettings: Settings) {
     colorMode: normalizeColorMode(newSettings.colorMode),
     panelGlass: normalizePanelGlass(newSettings.panelGlass),
     unreadBadgeMode: normalizeUnreadBadgeMode(newSettings.unreadBadgeMode),
+    hideInFullscreen: newSettings.hideInFullscreen !== false,
+    enabledModules: normalizeEnabledModules(newSettings.enabledModules),
     panelWidth: normalizePanelWidth(newSettings.panelWidth),
     panelHeight: normalizePanelHeight(newSettings.panelHeight),
   }

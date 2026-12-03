@@ -276,8 +276,11 @@ async function handleClearUnpinned() {
           <span class="tab-badge">{{ fileRecords.length }}</span>
         </button>
       </div>
-      <span v-if="status" class="clip-status-pill" role="status">{{ status }}</span>
     </div>
+
+    <Transition name="clip-toast">
+      <div v-if="status" class="clip-status-toast" role="status">{{ status }}</div>
+    </Transition>
 
     <div v-if="activeTab === 'text'" class="clip-body">
       <div class="clip-controls-card">
@@ -477,6 +480,7 @@ async function handleClearUnpinned() {
 @reference "../styles.css";
 
 .clipboard-page {
+  position: relative;
   display: flex;
   flex-direction: column;
   flex: 1 1 0;
@@ -530,14 +534,16 @@ async function handleClearUnpinned() {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 5px;
+  gap: 4px;
   height: 26px;
+  padding: 0 4px;
   border: 0;
   background: transparent;
   color: var(--v2-muted);
   font-family: inherit;
   font-size: 11.5px;
   font-weight: 500;
+  white-space: nowrap;
   cursor: pointer;
   border-radius: 7px;
   transition: color 140ms ease;
@@ -570,15 +576,36 @@ async function handleClearUnpinned() {
   color: var(--v2-accent);
 }
 
-.clip-status-pill {
-  flex-shrink: 0;
-  padding: 3px 8px;
-  border-radius: 7px;
-  background: var(--v2-accent-soft);
+.clip-status-toast {
+  position: absolute;
+  left: 50%;
+  bottom: 14px;
+  z-index: 20;
+  transform: translateX(-50%);
+  max-width: calc(100% - 28px);
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: var(--v2-popover);
+  border: 1px solid color-mix(in srgb, var(--v2-accent) 34%, var(--v2-line));
+  box-shadow: 0 6px 18px var(--v2-shadow);
   color: var(--v2-accent);
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 600;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+}
+
+.clip-toast-enter-active,
+.clip-toast-leave-active {
+  transition: opacity 160ms ease, transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.clip-toast-enter-from,
+.clip-toast-leave-to {
+  opacity: 0;
+  transform: translateX(-50%) translateY(6px);
 }
 
 .clip-body {
@@ -666,8 +693,10 @@ async function handleClearUnpinned() {
 }
 
 .clip-clear-btn {
-  padding: 3px 8px;
+  padding: 3px 9px;
   border-radius: 7px;
+  white-space: nowrap;
+  flex-shrink: 0;
   border: 1px solid var(--v2-line);
   background: var(--ui-well);
   color: var(--v2-secondary);
