@@ -25,6 +25,20 @@ export type IslandDisplayMode = 'resident' | 'dock' | 'hidden'
 /** 纯 CSS 面板材质：亮面、主题磨砂、哑光亚克力。 */
 export type PanelGlass = 'bright' | 'frost' | 'acrylic'
 
+/** 未读消息徽标显示模式：关闭（零焦虑）/ 柔和微点（无数字）/ 显示未读数 */
+export type UnreadBadgeMode = 'off' | 'dot' | 'count'
+
+export const PANEL_WIDTH_MIN = 340
+export const PANEL_WIDTH_MAX = 560
+export const PANEL_HEIGHT_MIN = 480
+export const PANEL_HEIGHT_MAX = 760
+
+export const PANEL_SIZE_PRESETS = [
+  { id: 'compact', label: '紧凑', width: 372, height: 540 },
+  { id: 'standard', label: '标准', width: 420, height: 600 },
+  { id: 'large', label: '宽适', width: 476, height: 672 },
+] as const
+
 export type SystemNotificationMirrorMode = 'all' | 'selected'
 
 export type EmailProvider = 'qq' | '163' | '126' | 'gmail' | 'outlook' | 'custom'
@@ -43,11 +57,14 @@ export function migrateEmailAccounts(value: Partial<Settings>): EmailAccount[] {
 }
 
 export interface Settings {
-  islandOpacity: number      // 灵动岛不透明度 0.4~1.0，值越大越不透明
-  panelOpacity: number       // 面板不透明度 0.4~1.0，值越大越不透明
+  islandOpacity: number      // 灵动岛不透明度 0.2~1.0，值越大越不透明
+  panelOpacity: number       // 面板不透明度 0.2~1.0，值越大越不透明
   islandScale: number        // 灵动岛缩放比例 0.5~1.5
+  panelWidth: number         // 面板逻辑宽度 340~560
+  panelHeight: number        // 面板逻辑高度 480~760
   islandDisplayMode: IslandDisplayMode  // 灵动岛显示方式：常驻 / 边缘停靠 / 完全隐藏
   panelGlass: PanelGlass      // 面板玻璃质感
+  unreadBadgeMode: UnreadBadgeMode // 未读消息红点模式：off / dot / count
   notchClickOpensPanel: boolean // 点击刘海/胶囊是否打开面板（关闭则仅快捷键/托盘）
   focusDuration: number
   breakDuration: number
@@ -166,8 +183,11 @@ const DEFAULT_SETTINGS: Settings = {
   islandOpacity: 0.92,
   panelOpacity: 0.92,
   islandScale: 1.0,
+  panelWidth: 420,
+  panelHeight: 600,
   islandDisplayMode: 'dock',
   panelGlass: 'frost',
+  unreadBadgeMode: 'off',
   notchClickOpensPanel: true,
   focusDuration: 25,
   breakDuration: 5,
@@ -208,6 +228,21 @@ function normalizeColorMode(mode: unknown): ColorMode {
 function normalizePanelGlass(mode: unknown): PanelGlass {
   if (mode === 'bright' || mode === 'frost' || mode === 'acrylic') return mode
   return 'frost'
+}
+
+function normalizeUnreadBadgeMode(mode: unknown): UnreadBadgeMode {
+  if (mode === 'off' || mode === 'dot' || mode === 'count') return mode
+  return 'off'
+}
+
+function normalizePanelWidth(value: unknown): number {
+  const num = typeof value === 'number' && Number.isFinite(value) ? Math.round(value) : 420
+  return Math.min(PANEL_WIDTH_MAX, Math.max(PANEL_WIDTH_MIN, num))
+}
+
+function normalizePanelHeight(value: unknown): number {
+  const num = typeof value === 'number' && Number.isFinite(value) ? Math.round(value) : 600
+  return Math.min(PANEL_HEIGHT_MAX, Math.max(PANEL_HEIGHT_MIN, num))
 }
 
 export function resolveColorMode(mode: ColorMode): 'dark' | 'light' {
@@ -387,6 +422,9 @@ async function load() {
       emailAccounts: migrateEmailAccounts(parsed),
       colorMode: normalizeColorMode(parsed.colorMode),
       panelGlass: normalizePanelGlass(parsed.panelGlass),
+      unreadBadgeMode: normalizeUnreadBadgeMode(parsed.unreadBadgeMode),
+      panelWidth: normalizePanelWidth(parsed.panelWidth),
+      panelHeight: normalizePanelHeight(parsed.panelHeight),
       ...(legacyOpacity ? { islandOpacity: 0.92, panelOpacity: 0.92, settingsVersion: 2 } : {}),
     }
   } catch {
@@ -451,6 +489,9 @@ function applyExternalSettings(newSettings: Settings) {
     emailAccounts: migrateEmailAccounts(newSettings),
     colorMode: normalizeColorMode(newSettings.colorMode),
     panelGlass: normalizePanelGlass(newSettings.panelGlass),
+    unreadBadgeMode: normalizeUnreadBadgeMode(newSettings.unreadBadgeMode),
+    panelWidth: normalizePanelWidth(newSettings.panelWidth),
+    panelHeight: normalizePanelHeight(newSettings.panelHeight),
   }
   if (loaded.value && JSON.stringify(settings.value) === JSON.stringify(merged)) {
     return

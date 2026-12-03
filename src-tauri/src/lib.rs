@@ -43,9 +43,14 @@ macro_rules! app_log {
 }
 
 const PANEL_GAP_Y: i32 = 28;
+const PANEL_WIDTH_MIN: f64 = 340.0;
+const PANEL_WIDTH_MAX: f64 = 560.0;
+const PANEL_HEIGHT_MIN: f64 = 480.0;
+const PANEL_HEIGHT_MAX: f64 = 760.0;
 const TRAY_ICON_BYTES: &[u8] = include_bytes!("../icons/icon.png");
 
 static LAST_PANEL_SIZE: OnceLock<Mutex<Option<tauri::PhysicalSize<u32>>>> = OnceLock::new();
+static PANEL_PREFERRED_SIZE: OnceLock<Mutex<Option<(f64, f64)>>> = OnceLock::new();
 
 #[tauri::command]
 fn get_local_audio_path<R: Runtime>(app: AppHandle<R>) -> Result<String, String> {
@@ -919,8 +924,9 @@ fn is_mouse_over_peek_inner() -> bool {
 // 在别处点击后 120ms 内移到岛上会被误判成"点了刘海"。
 #[cfg(target_os = "windows")]
 mod mouse_hook {
-    use std::sync::Mutex;
+    use std::sync::{mpsc, Mutex, OnceLock};
     use std::time::Instant;
+    use tauri::{AppHandle, Emitter, Manager, Runtime};
     use windows::Win32::Foundation::{LPARAM, LRESULT, WPARAM};
     use windows::Win32::UI::WindowsAndMessaging::{
         CallNextHookEx, GetMessageW, MSLLHOOKSTRUCT, MSG, SetWindowsHookExW, WH_MOUSE_LL,
@@ -928,6 +934,7 @@ mod mouse_hook {
     };
 
     pub static PENDING_CLICK: Mutex<Option<(i32, i32, Instant)>> = Mutex::new(None);
+    static CLICK_WAKE_TX: OnceLock<mpsc::SyncSender<()>> = OnceLock::new();
 
     unsafe extern "system" fn hook_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
         if code >= 0 && wparam.0 as u32 == WM_LBUTTONDOWN {
@@ -937,7 +944,7 @@ mod mouse_hook {
             }
 
             // 岛本身是点击穿透舞台：仅当岛可见且开启捕获、点击落在岛矩形内时才吞掉左键，
-            // 避免面板打开的同时触发后面应用的按钮。
+            // 避免面板打开的同时触发后面应用的按钮；同时以非阻塞方式立即唤醒前端响应点击。
             let capture = super::ISLAND_CLICK_CAPTURE
                 .load(std::sync::atomic::Ordering::Relaxed)
                 && !super::island_user_hidden();
@@ -948,6 +955,9 @@ mod mouse_hook {
                         && info.pt.y >= layout.y
                         && info.pt.y <= layout.y + layout.h
                     {
+                        if let Some(tx) = CLICK_WAKE_TX.get() {
+                            let _ = tx.try_send(());
+                        }
                         return LRESULT(1);
                     }
                 }
@@ -956,7 +966,16 @@ mod mouse_hook {
         CallNextHookEx(None, code, wparam, lparam)
     }
 
-    pub fn install() {
+    pub fn install<R: Runtime>(app: AppHandle<R>) {
+        let (tx, rx) = mpsc::sync_channel::<()>(2);
+        let _ = CLICK_WAKE_TX.set(tx);
+        std::thread::spawn(move || {
+            while rx.recv().is_ok() {
+                if let Some(main) = app.get_webview_window("main") {
+                    let _ = main.emit("island-click-instant", ());
+                }
+            }
+        });
         std::thread::spawn(|| unsafe {
             let Ok(_hook) = SetWindowsHookExW(WH_MOUSE_LL, Some(hook_proc), None, 0) else {
                 return;
@@ -1120,6 +1139,91 @@ async fn download_temp_audio(app: AppHandle, url: String) -> Result<String, Stri
     .map_err(|e| format!("后台任务异常: {e}"))?
 }
 
+fn panel_preferred_size_lock() -> &'static Mutex<Option<(f64, f64)>> {
+    PANEL_PREFERRED_SIZE.get_or_init(|| Mutex::new(None))
+}
+
+fn clamp_panel_logical_size(width: f64, height: f64) -> (f64, f64) {
+    (
+        width.clamp(PANEL_WIDTH_MIN, PANEL_WIDTH_MAX).round(),
+        height.clamp(PANEL_HEIGHT_MIN, PANEL_HEIGHT_MAX).round(),
+    )
+}
+
+fn set_preferred_panel_size(width: f64, height: f64) {
+    let clamped = clamp_panel_logical_size(width, height);
+    if let Ok(mut slot) = panel_preferred_size_lock().lock() {
+        *slot = Some(clamped);
+    }
+}
+
+fn get_preferred_panel_size<R: Runtime>(app: &AppHandle<R>) -> (f64, f64) {
+    if let Ok(slot) = panel_preferred_size_lock().lock() {
+        if let Some(size) = *slot {
+            return size;
+        }
+    }
+    let (cfg_w, cfg_h, _, _) = panel_config_values(app);
+    (cfg_w, cfg_h)
+}
+
+fn read_panel_size_from_settings<R: Runtime>(app: &AppHandle<R>) -> Option<(f64, f64)> {
+    let raw = app
+        .path()
+        .app_data_dir()
+        .ok()
+        .and_then(|dir| std::fs::read_to_string(dir.join("focus-island").join("settings.json")).ok())?;
+    let v = serde_json::from_str::<serde_json::Value>(&raw).ok()?;
+    let w = v.get("panelWidth").and_then(|n| n.as_f64())?;
+    let h = v.get("panelHeight").and_then(|n| n.as_f64())?;
+    if !w.is_finite() || !h.is_finite() {
+        return None;
+    }
+    Some(clamp_panel_logical_size(w, h))
+}
+
+fn resolve_panel_physical_size<R: Runtime>(
+    app: &AppHandle<R>,
+    panel: &WebviewWindow<R>,
+) -> tauri::PhysicalSize<u32> {
+    let (_, _, cfg_min_w, cfg_min_h) = panel_config_values(app);
+    let (pref_w, pref_h) = get_preferred_panel_size(app);
+    let scale = panel.scale_factor().unwrap_or(1.0);
+    let mut target_w = (pref_w * scale).round() as u32;
+    let mut target_h = (pref_h * scale).round() as u32;
+
+    if let Ok(Some(monitor)) = panel.current_monitor() {
+        let max_w = monitor.size().width.saturating_sub((24.0 * scale).round() as u32);
+        let max_h = monitor.size().height.saturating_sub((96.0 * scale).round() as u32);
+        if max_w > 0 {
+            target_w = target_w.min(max_w);
+        }
+        if max_h > 0 {
+            target_h = target_h.min(max_h);
+        }
+    }
+
+    let min_width = (cfg_min_w * scale).round() as u32;
+    let min_height = (cfg_min_h * scale).round() as u32;
+    tauri::PhysicalSize::new(target_w.max(min_width), target_h.max(min_height))
+}
+
+#[tauri::command]
+fn set_panel_size<R: Runtime>(app: AppHandle<R>, width: f64, height: f64) {
+    if !width.is_finite() || !height.is_finite() {
+        return;
+    }
+    set_preferred_panel_size(width, height);
+    if let Some(panel) = app.get_webview_window("panel") {
+        let target_size = resolve_panel_physical_size(&app, &panel);
+        let _ = panel.set_size(target_size);
+        set_last_panel_size(target_size);
+        if panel.is_visible().unwrap_or(false) {
+            position_panel_under_island_inner(&app);
+        }
+    }
+}
+
 fn panel_config_values<R: Runtime>(app: &AppHandle<R>) -> (f64, f64, f64, f64) {
     if let Some(cfg) = app
         .config()
@@ -1213,11 +1317,8 @@ fn focus_panel<R: Runtime>(app: &AppHandle<R>) {
 fn position_panel_under_island<R: Runtime>(app: AppHandle<R>) {
     position_panel_under_island_inner(&app);
     if let Some(panel) = app.get_webview_window("panel") {
-        // 从屏幕外移回后恢复交互
+        // 从屏幕外移回后立即恢复交互（不再同步阻塞 DwmFlush，避免首帧 16ms 卡顿）
         let _ = panel.set_ignore_cursor_events(false);
-        // 强制重绘，避免 DWM 把旧位置的帧留在新位置
-        #[cfg(target_os = "windows")]
-        force_repaint(&panel);
     }
 }
 
@@ -1497,6 +1598,12 @@ fn toggle_panel<R: Runtime>(app: AppHandle<R>) {
     }
 }
 
+#[derive(serde::Serialize, Clone)]
+struct PanelWindowTransitionPayload {
+    phase: &'static str,
+    metrics: Option<PanelTransitionMetrics>,
+}
+
 #[tauri::command]
 fn animate_panel_open<R: Runtime>(app: AppHandle<R>) {
     let Some(panel) = app.get_webview_window("panel") else {
@@ -1511,26 +1618,26 @@ fn animate_panel_open<R: Runtime>(app: AppHandle<R>) {
         return;
     };
 
-    let (cfg_w, cfg_h, cfg_min_w, cfg_min_h) = panel_config_values(&app);
-    let scale = panel.scale_factor().unwrap_or(1.0);
-    // 固定尺寸：面板不做用户缩放，避免窗口尺寸漂移后内容与玻璃材质错位（会看到两层边缘）
-    let target_size = tauri::PhysicalSize::new(
-        (cfg_w * scale).round() as u32,
-        (cfg_h * scale).round() as u32,
-    );
-    let min_width = (cfg_min_w * scale).round() as u32;
-    let min_height = (cfg_min_h * scale).round() as u32;
-    let target_size = tauri::PhysicalSize::new(
-        target_size.width.max(min_width),
-        target_size.height.max(min_height),
-    );
+    let (_, _, cfg_min_w, cfg_min_h) = panel_config_values(&app);
+    let target_size = resolve_panel_physical_size(&app, &panel);
     let target_pos = panel_target_position(main_pos, main_size, target_size);
+    let metrics = PanelTransitionMetrics {
+        island_x: main_pos.x,
+        island_y: main_pos.y,
+        island_width: main_size.width,
+        island_height: main_size.height,
+        panel_x: target_pos.x,
+        panel_y: target_pos.y,
+        panel_width: target_size.width,
+        panel_height: target_size.height,
+    };
 
     let _ = panel.set_ignore_cursor_events(true);
     // 先放到屏幕外显示，由前端准备好打开动画后移回目标位置，避免旧帧或白底露出。
     let offscreen_pos = tauri::PhysicalPosition::new(target_pos.x, -(target_size.height as i32) - 200);
     let _ = panel.set_position(offscreen_pos);
     let _ = panel.set_size(target_size);
+    set_last_panel_size(target_size);
     let _ = panel.set_min_size(Some(tauri::LogicalSize::new(cfg_min_w, cfg_min_h)));
 
     if let Some(main) = app.get_webview_window("main") {
@@ -1551,9 +1658,13 @@ fn animate_panel_open<R: Runtime>(app: AppHandle<R>) {
     apply_window_skip_taskbar(&panel);
     #[cfg(target_os = "windows")]
     force_frameless_window(&panel);
-    #[cfg(target_os = "windows")]
-    force_repaint(&panel);
-    let _ = panel.emit("panel-window-transition", "open");
+    let _ = panel.emit(
+        "panel-window-transition",
+        PanelWindowTransitionPayload {
+            phase: "open",
+            metrics: Some(metrics),
+        },
+    );
     // 激活/聚焦过程中 Tauri 或系统会再次挂上 WS_CAPTION（原生标题栏“专注清单”），
     // 它平时不画，但焦点变化时会闪出来。打开后 2.5 秒内持续把 caption 剥掉。
     #[cfg(target_os = "windows")]
@@ -2638,6 +2749,7 @@ pub fn run() {
             get_window_position,
             emit_island_panel_motion,
             position_panel_under_island,
+            set_panel_size,
             get_panel_transition_metrics,
             animate_panel_open,
             animate_panel_close,
@@ -2671,9 +2783,14 @@ pub fn run() {
             get_windows_dnd_mode,
         ])
         .setup(|app| {
-            // 点击刘海判定依赖真实点击坐标；钩子只需要安装一次
+            // 读取用户上次保存的面板尺寸
+            if let Some((w, h)) = read_panel_size_from_settings(app.handle()) {
+                set_preferred_panel_size(w, h);
+            }
+
+            // 点击刘海判定依赖真实点击坐标；钩子只需要安装一次（带实时点击唤醒通道）
             #[cfg(target_os = "windows")]
-            mouse_hook::install();
+            mouse_hook::install(app.handle().clone());
 
             // 系统通知镜像：后台轮询通知中心
             #[cfg(target_os = "windows")]
@@ -2719,6 +2836,16 @@ pub fn run() {
                     if let Ok(v) = serde_json::from_str::<serde_json::Value>(event.payload()) {
                         if let Some(k) = v.get("shortcutKey").and_then(|k| k.as_str()) {
                             apply_global_shortcut(&shortcut_app, k);
+                        }
+                        if let (Some(w), Some(h)) = (
+                            v.get("panelWidth").and_then(|n| n.as_f64()),
+                            v.get("panelHeight").and_then(|n| n.as_f64()),
+                        ) {
+                            let prev = get_preferred_panel_size(&shortcut_app);
+                            let next = clamp_panel_logical_size(w, h);
+                            if (prev.0 - next.0).abs() > 0.5 || (prev.1 - next.1).abs() > 0.5 {
+                                set_panel_size(shortcut_app.clone(), next.0, next.1);
+                            }
                         }
                     }
                 });

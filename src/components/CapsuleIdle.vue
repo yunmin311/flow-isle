@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, onUnmounted, watch } from "vue";
 import { useTasks } from "../composables/useTasks";
-import { useSettings } from "../composables/useSettings";
+import { useSettings, type UnreadBadgeMode } from "../composables/useSettings";
 import { useCompanion, resolveIslandCompanionSprite, installCompanionReactionListener } from "../composables/useCompanion";
 import { useIslandState } from "../composables/useIslandState";
 import { PIXEL_3X5, layoutPixelText } from "../utils/pixelFont";
@@ -18,11 +18,13 @@ const props = defineProps<{
     radioPlaying?: boolean;
     radioStationName?: string | null;
     unreadCount?: number;
+    unreadBadgeMode?: UnreadBadgeMode;
 }>();
 
 const isAlert = computed(() => state.value === "alert");
 const showMediaLine = computed(() => Boolean(props.radioPlaying && props.radioStationName));
-const hasUnread = computed(() => (props.unreadCount ?? 0) > 0);
+const effectiveBadgeMode = computed<UnreadBadgeMode>(() => props.unreadBadgeMode ?? settings.value.unreadBadgeMode ?? "off");
+const hasUnread = computed(() => effectiveBadgeMode.value !== "off" && (props.unreadCount ?? 0) > 0);
 
 const DEFAULT_MOTTOS = [
     "深呼吸，然后开始",
@@ -218,13 +220,18 @@ onUnmounted(() => {
                 <span class="wave-bar" />
             </div>
             <span
-                v-if="hasUnread"
+                v-if="hasUnread && effectiveBadgeMode === 'count'"
                 class="idle-unread-pill"
                 :aria-label="`${props.unreadCount} 条未读消息`"
             >
                 <i class="unread-dot" aria-hidden="true" />
                 <span>{{ (props.unreadCount ?? 0) > 99 ? "99+" : props.unreadCount }}</span>
             </span>
+            <span
+                v-else-if="hasUnread && effectiveBadgeMode === 'dot'"
+                class="idle-unread-dot-only"
+                aria-label="有未读消息"
+            />
             <svg
                 class="idle-clock"
                 :width="clockPixels.width"
@@ -348,6 +355,16 @@ onUnmounted(() => {
     height: calc(4px * var(--island-scale, 1));
     border-radius: 1px;
     background: var(--v2-accent);
+}
+
+.idle-unread-dot-only {
+    display: block;
+    width: calc(5px * var(--island-scale, 1));
+    height: calc(5px * var(--island-scale, 1));
+    border-radius: 999px;
+    background: var(--v2-accent);
+    opacity: 0.85;
+    flex-shrink: 0;
 }
 
 .pomodoro-pixels {

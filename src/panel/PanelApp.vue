@@ -86,8 +86,8 @@ function prewarmPanelData() {
 prewarmPanelData()
 
 
-const PANEL_CLOSE_DURATION = 235
-const CLOSE_FALLBACK_BUFFER = 140
+const PANEL_CLOSE_DURATION = 180
+const CLOSE_FALLBACK_BUFFER = 110
 const IS_MACOS = navigator.userAgent.toLowerCase().includes('mac')
 
 
@@ -445,11 +445,10 @@ async function finishCloseAnimation() {
   clearDocumentSelection()
   panelAnimState.value = 'hidden'
   isClosing.value = false
-  // 等透明度真正提交两帧再隐藏窗口：否则 DWM 会保留最后一帧（页头）几帧，看起来像残留+闪烁
+  // 等透明度提交一帧后再隐藏窗口，避免残留尾帧且不额外增加等待延迟
   await new Promise<void>((resolve) => {
-    requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+    requestAnimationFrame(() => resolve())
   })
-  await new Promise<void>((resolve) => setTimeout(resolve, 40))
   await invoke('hide_panel')
 }
 
@@ -500,24 +499,39 @@ async function runCloseAnimation() {
   panelAnimState.value = 'closing'
 }
 
-async function onWindowTransition(payload: string) {
-  if (payload === 'open') {
+type WindowTransitionPayload =
+  | string
+  | { phase?: string; metrics?: PanelTransitionMetrics | null }
+
+async function onWindowTransition(rawPayload: WindowTransitionPayload) {
+  const phase = typeof rawPayload === 'string' ? rawPayload : String(rawPayload?.phase ?? '')
+  const inlineMetrics = typeof rawPayload === 'object' && rawPayload ? rawPayload.metrics ?? null : null
+
+  if (phase === 'open') {
     isClosing.value = false
     panelAnimState.value = 'hidden'
-    await prepareTransitionVars()
+    if (inlineMetrics) {
+      applyTransitionVars(inlineMetrics)
+    } else {
+      await prepareTransitionVars()
+    }
     void invoke('emit_island_panel_motion', { phase: 'open' })
     try {
       await invoke('position_panel_under_island')
     } catch {
       // 命令不可用时忽略
     }
-    pulsePanelGlass(460)
+    pulsePanelGlass(320)
     runOpenAnimation()
     return
   }
 
-  if (payload === 'close') {
-    await prepareTransitionVars()
+  if (phase === 'close') {
+    if (inlineMetrics) {
+      applyTransitionVars(inlineMetrics)
+    } else {
+      await prepareTransitionVars()
+    }
     void invoke('emit_island_panel_motion', { phase: 'close' })
     await runCloseAnimation()
   }
@@ -594,8 +608,8 @@ onMounted(async () => {
     // ignore if not supported or denied
   }
 
-  unlistenTransition = await listen<string>('panel-window-transition', event => {
-    void onWindowTransition(String(event.payload ?? ''))
+  unlistenTransition = await listen<WindowTransitionPayload>('panel-window-transition', event => {
+    void onWindowTransition(event.payload ?? '')
   })
 
   unlistenTelemetryReq = await listen('island-telemetry-request', () => {
@@ -766,9 +780,17 @@ async function closeWindow() {
                   :d="path"
                 />
               </svg>
-              <span v-if="item.key === 'notifications' && unreadCount > 0" class="nav-badge">
+              <span
+                v-if="item.key === 'notifications' && unreadCount > 0 && (settings.unreadBadgeMode ?? 'off') === 'count'"
+                class="nav-badge"
+              >
                 {{ unreadCount > 99 ? '99+' : unreadCount }}
               </span>
+              <span
+                v-else-if="item.key === 'notifications' && unreadCount > 0 && settings.unreadBadgeMode === 'dot'"
+                class="nav-badge-dot"
+                aria-hidden="true"
+              />
             </span>
             <span class="nav-label">{{ item.label }}</span>
           </button>
@@ -880,16 +902,15 @@ async function closeWindow() {
   }
 }
 
-/* 极细丝绒颗粒：仅微雾/哑光轻度开启，绝不显脏 */
+/* 零滤镜超轻量微雾纹理：取代昂贵的实时 SVG feTurbulence，缩放动画期 0 GPU 滤波开销 */
 .panel-sheen::after {
   content: '';
   position: absolute;
   inset: 0;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='96' height='96'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3'/%3E%3C/filter%3E%3Crect width='96' height='96' filter='url(%23n)' opacity='0.45'/%3E%3C/svg%3E");
-  background-size: var(--panel-grain-size, 96px);
-  filter: grayscale(1);
-  mix-blend-mode: overlay;
-  opacity: var(--panel-grain, 0);
+  background-image:
+    radial-gradient(circle at 1px 1px, color-mix(in srgb, var(--v2-ink) 18%, transparent) 0.65px, transparent 0);
+  background-size: 6px 6px;
+  opacity: calc(var(--panel-grain, 0) * 1.4);
   pointer-events: none;
 }
 
@@ -964,7 +985,7 @@ async function closeWindow() {
 }
 
 .motion-opening {
-  animation: panel-open 400ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: panel-open 285ms cubic-bezier(0.2, 1.12, 0.32, 1) both;
 }
 
 .motion-hidden,
@@ -979,7 +1000,7 @@ async function closeWindow() {
 }
 
 .motion-closing {
-  animation: panel-close 235ms cubic-bezier(0.32, 0.04, 0.24, 1) both;
+  animation: panel-close 180ms cubic-bezier(0.32, 0, 0.2, 1) both;
   pointer-events: none;
 }
 
@@ -989,38 +1010,36 @@ async function closeWindow() {
 }
 
 .motion-opening .panel-inner > :first-child {
-  animation: panel-child-in 280ms cubic-bezier(0.22, 1, 0.36, 1) 35ms both;
+  animation: panel-child-in 210ms cubic-bezier(0.22, 1, 0.36, 1) 20ms both;
 }
 
 .motion-opening .panel-body {
-  animation: panel-child-in 320ms cubic-bezier(0.22, 1, 0.36, 1) 65ms both;
+  animation: panel-child-in 235ms cubic-bezier(0.22, 1, 0.36, 1) 40ms both;
 }
 
 .motion-opening .panel-nav {
-  animation: panel-child-in 280ms cubic-bezier(0.22, 1, 0.36, 1) 100ms both;
+  animation: panel-child-in 210ms cubic-bezier(0.22, 1, 0.36, 1) 60ms both;
 }
 
 .motion-closing .panel-inner {
   opacity: 0;
-  transition: opacity 150ms ease;
+  transition: opacity 120ms ease;
 }
 
+/* 纯 GPU 合成层动画（仅 transform + opacity，绝不在动画中重算 border-radius 裁切） */
 @keyframes panel-open {
   0% {
     opacity: 0;
-    border-radius: 28px;
     transform: translate3d(var(--panel-from-x), var(--panel-from-y), 0) scale(var(--panel-from-sx), var(--panel-from-sy));
   }
 
-  66% {
+  68% {
     opacity: 1;
-    border-radius: 21px;
-    transform: translate3d(0, 1.5px, 0) scale(1.007, 1.009);
+    transform: translate3d(0, 1.5px, 0) scale(1.006, 1.008);
   }
 
   100% {
     opacity: 1;
-    border-radius: 22px;
     transform: translate3d(0, 0, 0) scale(1, 1);
   }
 }
@@ -1028,14 +1047,12 @@ async function closeWindow() {
 @keyframes panel-close {
   0% {
     opacity: 1;
-    border-radius: 22px;
     transform: translate3d(0, 0, 0) scale(1, 1);
   }
 
   100% {
     opacity: 0;
-    border-radius: 26px;
-    transform: translate3d(calc(var(--panel-from-x) * 0.24), -16px, 0) scale(0.93, 0.89);
+    transform: translate3d(calc(var(--panel-from-x) * 0.24), -14px, 0) scale(0.94, 0.90);
   }
 }
 
@@ -1328,6 +1345,17 @@ async function closeWindow() {
   text-align: center;
   font-variant-numeric: tabular-nums;
   box-shadow: 0 1px 3px var(--v2-shadow);
+}
+
+.nav-badge-dot {
+  position: absolute;
+  top: -1px;
+  right: -2px;
+  width: 5px;
+  height: 5px;
+  border-radius: 999px;
+  background: var(--v2-accent);
+  pointer-events: none;
 }
 
 .nav-icon svg {

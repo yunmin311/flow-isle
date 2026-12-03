@@ -48,59 +48,72 @@ export function useDockMode() {
     return 'var(--idle-color)'
   })
 
-  let pollInFlight = false
+let pollInFlight = false
+  let lastClickThrough: boolean | null = null
+  let clickWakeListenerInstalled = false
 
-  function ensurePolling() {
-    if (pollTimer !== null) return
-    pollTimer = setInterval(async () => {
-      if (pollInFlight) return
-      if (!interactiveMode.value) {
-        peekHover.value = false
+  async function pollOnce() {
+    if (pollInFlight) return
+    if (!interactiveMode.value) {
+      peekHover.value = false
+      if (dockExpanded.value) dockExpanded.value = false
+      return
+    }
+    pollInFlight = true
+    try {
+      const input = await invoke<{ over: boolean; clicked: boolean; over_peek: boolean }>('poll_island_input', { pad: 2 })
+      peekHover.value = input.over_peek
+      if ((input.over || input.clicked) && state.value === 'alert') {
+        window.dispatchEvent(new MouseEvent('mousemove'))
+      }
+      // 点击刘海/胶囊本体打开面板：即使当前有通知横幅弹出，点在胶囊本体（非横幅）上也必须响应
+      if (input.clicked && !input.over_peek && !panelVisible.value && settings.value.notchClickOpensPanel) {
+        if (dockExpanded.value) dockExpanded.value = false
+        void invoke('toggle_panel')
+        return
+      }
+      if (notificationVisible.value) {
         if (dockExpanded.value) dockExpanded.value = false
         return
       }
-      pollInFlight = true
-      try {
-        const input = await invoke<{ over: boolean; clicked: boolean; over_peek: boolean }>('poll_island_input', { pad: 2 })
-        peekHover.value = input.over_peek
-        if ((input.over || input.clicked) && state.value === 'alert') {
-          window.dispatchEvent(new MouseEvent('mousemove'))
-        }
-        // 点击刘海/胶囊本体打开面板：即使当前有通知横幅弹出，点在胶囊本体（非横幅）上也必须响应
-        if (input.clicked && !input.over_peek && !panelVisible.value && settings.value.notchClickOpensPanel) {
-          if (dockExpanded.value) dockExpanded.value = false
-          void invoke('toggle_panel')
-          return
-        }
-        if (notificationVisible.value) {
-          if (dockExpanded.value) dockExpanded.value = false
-          return
-        }
-        if (forceExpanded.value) {
-          if (dockExpanded.value) dockExpanded.value = false
-          return
-        }
-        // 悬停展开只属于边缘停靠模式；常驻胶囊始终完整显示
-        if (!dockMode.value) return
-        const over = input.over
-        if (over) {
-          if (collapseTimer !== null) {
-            clearTimeout(collapseTimer)
-            collapseTimer = null
-          }
-          if (!dockExpanded.value) dockExpanded.value = true
-        } else if (dockExpanded.value && collapseTimer === null) {
-          collapseTimer = setTimeout(() => {
-            dockExpanded.value = false
-            collapseTimer = null
-          }, 350)
-        }
-      } catch {
-        // command unavailable; ignore
-      } finally {
-        pollInFlight = false
+      if (forceExpanded.value) {
+        if (dockExpanded.value) dockExpanded.value = false
+        return
       }
-    }, 120)
+      // 悬停展开只属于边缘停靠模式；常驻胶囊始终完整显示
+      if (!dockMode.value) return
+      const over = input.over
+      if (over) {
+        if (collapseTimer !== null) {
+          clearTimeout(collapseTimer)
+          collapseTimer = null
+        }
+        if (!dockExpanded.value) dockExpanded.value = true
+      } else if (dockExpanded.value && collapseTimer === null) {
+        collapseTimer = setTimeout(() => {
+          dockExpanded.value = false
+          collapseTimer = null
+        }, 240)
+      }
+    } catch {
+      // command unavailable; ignore
+    } finally {
+      pollInFlight = false
+    }
+  }
+
+  function ensurePolling() {
+    if (!clickWakeListenerInstalled) {
+      clickWakeListenerInstalled = true
+      listen('island-click-instant', () => {
+        void pollOnce()
+      }).catch(() => {})
+    }
+    if (pollTimer !== null) return
+    // 40ms (~25Hz) 高响应悬停检测 + Rust 鼠标钩子 0ms 点击唤醒
+    pollTimer = setInterval(() => {
+      void pollOnce()
+    }, 40)
   }
 
   function stopPolling() {
@@ -134,7 +147,10 @@ export function useDockMode() {
     // 面板打开时必须继续穿透，否则舞台顶部会盖住面板的核心专注区按钮。
     watchEffect(() => {
       if (hiddenMode.value) return
-      void invoke('set_click_through', { ignore: !peekHover.value || panelVisible.value })
+      const ignore = !peekHover.value || panelVisible.value
+      if (ignore === lastClickThrough) return
+      lastClickThrough = ignore
+      void invoke('set_click_through', { ignore })
     })
 
     // 岛本身点击穿透，点击由钩子记录；钩子同时吞掉落在岛矩形内的左键。

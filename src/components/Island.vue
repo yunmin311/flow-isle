@@ -57,7 +57,10 @@ let panelStateTimer: ReturnType<typeof setInterval> | null = null;
 const radioPlaying = ref(false);
 const radioStationName = ref<string | null>(null);
 const unreadCount = ref(0);
-const visibleUnreadCount = computed(() => (externalNotificationsSilent.value ? 0 : unreadCount.value));
+const unreadBadgeMode = computed(() => settings.value.unreadBadgeMode ?? 'off');
+const visibleUnreadCount = computed(() =>
+    externalNotificationsSilent.value || unreadBadgeMode.value === 'off' ? 0 : unreadCount.value,
+);
 const notificationType = ref<NotificationType>(null);
 const pendingFocusMissed = ref<FocusMissedSummary | null>(null);
 const focusMissedPeekAllowed = ref(false);
@@ -98,6 +101,9 @@ const SYSTEM_PEEK_MAX_AGE_MS = 15000;
 const shellRef = ref<HTMLElement | null>(null);
 const peekRef = ref<HTMLElement | null>(null);
 let layoutObserver: ResizeObserver | null = null;
+let layoutThrottleTimer: number | null = null;
+let layoutSettleTimer: number | null = null;
+let lastReportedLayout = "";
 
 // 舞台固定大小，形变全部在 DOM 内完成；
 // 岛的屏幕矩形上报给 Rust，供面板定位 / 悬停 / 点击判定使用。
@@ -105,11 +111,29 @@ async function reportLayout() {
     const el = shellRef.value;
     if (!el) return;
     const r = el.getBoundingClientRect();
+    const sig = `${Math.round(r.left)},${Math.round(r.top)},${Math.round(r.width)},${Math.round(r.height)}`;
+    if (sig === lastReportedLayout) return;
+    lastReportedLayout = sig;
     try {
         await invoke("set_island_layout", { x: r.left, y: r.top, w: r.width, h: r.height });
     } catch {
         // window closing
     }
+}
+
+// 形变动画期间节流上报，避免每帧触发同步 getBoundingClientRect + IPC 造成掉帧
+function scheduleLayoutReport() {
+    if (layoutThrottleTimer === null) {
+        layoutThrottleTimer = window.setTimeout(() => {
+            layoutThrottleTimer = null;
+            void reportLayout();
+        }, 90);
+    }
+    if (layoutSettleTimer !== null) window.clearTimeout(layoutSettleTimer);
+    layoutSettleTimer = window.setTimeout(() => {
+        layoutSettleTimer = null;
+        void reportLayout();
+    }, 360);
 }
 
 async function reportPeekLayout() {
@@ -710,7 +734,7 @@ onMounted(async () => {
     await nextTick();
     reportLayout();
     if (typeof ResizeObserver !== "undefined" && shellRef.value) {
-        layoutObserver = new ResizeObserver(() => reportLayout());
+        layoutObserver = new ResizeObserver(() => scheduleLayoutReport());
         layoutObserver.observe(shellRef.value);
     }
 
@@ -830,6 +854,8 @@ onMounted(async () => {
 onUnmounted(() => {
     if (activityTimer !== null) clearInterval(activityTimer);
     if (panelStateTimer !== null) clearInterval(panelStateTimer);
+    if (layoutThrottleTimer !== null) window.clearTimeout(layoutThrottleTimer);
+    if (layoutSettleTimer !== null) window.clearTimeout(layoutSettleTimer);
     layoutObserver?.disconnect();
     clearSystemPeekTimer();
     systemPeekQueue.length = 0;
@@ -912,6 +938,7 @@ onUnmounted(() => {
                                     :radio-playing="radioPlaying"
                                     :radio-station-name="radioStationName"
                                     :unread-count="visibleUnreadCount"
+                                    :unread-badge-mode="unreadBadgeMode"
                                 />
                                 <CapsuleFocus
                                     v-else-if="state === 'focus' || state === 'break'"
@@ -1066,11 +1093,11 @@ onUnmounted(() => {
     -webkit-backdrop-filter: blur(16px) saturate(1.15);
     overflow: clip;
     transition:
-        width 0.42s cubic-bezier(0.22, 1.06, 0.36, 1),
-        height 0.42s cubic-bezier(0.22, 1.06, 0.36, 1),
-        border-radius 0.42s cubic-bezier(0.22, 1.06, 0.36, 1),
-        background 0.42s ease,
-        border-color 0.36s ease;
+        width 0.34s cubic-bezier(0.22, 1.12, 0.34, 1),
+        height 0.34s cubic-bezier(0.22, 1.12, 0.34, 1),
+        border-radius 0.34s cubic-bezier(0.22, 1.12, 0.34, 1),
+        background 0.32s ease,
+        border-color 0.28s ease;
     contain: layout style;
 }
 
@@ -1121,10 +1148,10 @@ onUnmounted(() => {
 .capsule-shell.strip-mode {
     /* 收回刘海：保留液体表面张力回拉节奏 */
     transition:
-        width 0.32s cubic-bezier(0.32, 0.04, 0.24, 1),
-        height 0.32s cubic-bezier(0.32, 0.04, 0.24, 1),
-        border-radius 0.32s cubic-bezier(0.32, 0.04, 0.24, 1),
-        background 0.36s ease;
+        width 0.24s cubic-bezier(0.32, 0.04, 0.24, 1),
+        height 0.24s cubic-bezier(0.32, 0.04, 0.24, 1),
+        border-radius 0.24s cubic-bezier(0.32, 0.04, 0.24, 1),
+        background 0.28s ease;
     background: var(--island-shell-bg, var(--v2-shell));
 }
 

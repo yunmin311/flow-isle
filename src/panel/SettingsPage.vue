@@ -1,7 +1,19 @@
 <script setup lang="ts">
 import { computed, ref, watch, nextTick, onMounted, onUnmounted, onActivated, onDeactivated } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
-import { useSettings, presetThemes, type ColorMode, type IslandDisplayMode, type PanelGlass } from '../composables/useSettings'
+import {
+  useSettings,
+  presetThemes,
+  PANEL_SIZE_PRESETS,
+  PANEL_WIDTH_MIN,
+  PANEL_WIDTH_MAX,
+  PANEL_HEIGHT_MIN,
+  PANEL_HEIGHT_MAX,
+  type ColorMode,
+  type IslandDisplayMode,
+  type PanelGlass,
+  type UnreadBadgeMode,
+} from '../composables/useSettings'
 import { useNotifications } from '../composables/useNotifications'
 import { useForkUpdate } from '../composables/useForkUpdate'
 import AboutDialog from './AboutDialog.vue'
@@ -306,6 +318,50 @@ const glassOptions: Array<{ id: PanelGlass; label: string; hint: string }> = [
   { id: 'acrylic', label: '静谧哑光', hint: '高不透明素瓷/矿石质感，零眩光，密集文字桌面最稳' },
 ]
 
+const unreadBadgeOptions: Array<{ id: UnreadBadgeMode; label: string; hint: string }> = [
+  { id: 'off', label: '关闭', hint: '灵动岛与底栏不显示未读红点或数字，彻底告别催促焦虑' },
+  { id: 'dot', label: '微点', hint: '仅显示安静的柔和微点，不展示未读数字' },
+  { id: 'count', label: '数字', hint: '显示未读数量角标' },
+]
+
+const activeUnreadBadgeHint = computed(
+  () => unreadBadgeOptions.find(opt => opt.id === (settings.value.unreadBadgeMode ?? 'off'))?.hint ?? '',
+)
+
+const activePanelPresetIndex = computed(() =>
+  PANEL_SIZE_PRESETS.findIndex(
+    p => p.width === settings.value.panelWidth && p.height === settings.value.panelHeight,
+  ),
+)
+
+let panelResizeRaf: number | null = null
+function syncPanelWindowSize(immediate = false) {
+  const send = () => {
+    panelResizeRaf = null
+    void invoke('set_panel_size', {
+      width: settings.value.panelWidth,
+      height: settings.value.panelHeight,
+    }).catch(() => {})
+  }
+  if (immediate) {
+    if (panelResizeRaf !== null) {
+      window.cancelAnimationFrame(panelResizeRaf)
+      panelResizeRaf = null
+    }
+    send()
+    return
+  }
+  if (panelResizeRaf === null) {
+    panelResizeRaf = window.requestAnimationFrame(send)
+  }
+}
+
+function applyPanelPreset(width: number, height: number) {
+  settings.value.panelWidth = width
+  settings.value.panelHeight = height
+  syncPanelWindowSize(true)
+}
+
 const activeGlassHint = computed(
   () => glassOptions.find(opt => opt.id === settings.value.panelGlass)?.hint ?? '',
 )
@@ -556,6 +612,28 @@ onUnmounted(() => {
     <!-- 系统通知镜像 -->
     <div v-show="settingsTab === 'notifications' && !emailEditing" class="settings-section">
       <div class="section-title">系统与社交通知</div>
+      <div class="setting-option-row">
+        <span class="update-label">未读提示<HintTip :text="activeUnreadBadgeHint" /></span>
+        <div
+          class="mode-toggle"
+          role="group"
+          aria-label="未读消息提示样式"
+          :style="{ '--seg-count': unreadBadgeOptions.length, '--seg-index': Math.max(0, unreadBadgeOptions.findIndex(o => o.id === (settings.unreadBadgeMode ?? 'off'))) }"
+        >
+          <span class="seg-pixel-thumb" aria-hidden="true" />
+          <button
+            v-for="opt in unreadBadgeOptions"
+            :key="opt.id"
+            type="button"
+            class="mode-btn"
+            :class="{ active: (settings.unreadBadgeMode ?? 'off') === opt.id }"
+            :title="opt.hint"
+            @click="settings.unreadBadgeMode = opt.id"
+          >
+            {{ opt.label }}
+          </button>
+        </div>
+      </div>
       <div class="update-toggle-row social-row">
         <div class="update-copy"><span class="update-label">微信 / QQ 提醒<HintTip text="仅弹出提醒，不保存到通知中心；系统通知可显示预览，任务栏闪烁提供补充提醒。点击打开应用。" /></span></div>
         <label class="switch" aria-label="微信和 QQ 提醒"><input v-model="settings.socialReminders" type="checkbox" /><span class="switch-track"></span></label>
@@ -762,7 +840,7 @@ onUnmounted(() => {
       </div>
       <div class="opacity-hint">20% = 极透轻玻璃，100% = 完全实心不透底</div>
       <div class="slider-row">
-        <label class="slider-label">大小</label>
+        <label class="slider-label">灵动岛大小</label>
         <input
           type="range"
           class="opacity-slider"
@@ -773,6 +851,57 @@ onUnmounted(() => {
           v-model.number="settings.islandScale"
         />
         <span class="opacity-value"><StatNumber :value="Math.round(settings.islandScale * 100)" unit="%" :size="16" inline /></span>
+      </div>
+
+      <div class="section-subtitle">面板尺寸<HintTip text="自由切换紧凑 / 标准 / 宽适，或微调面板宽高，调整后立即生效并居中对齐灵动岛" /></div>
+      <div
+        class="mode-toggle"
+        role="group"
+        aria-label="面板尺寸预设"
+        :style="{ '--seg-count': PANEL_SIZE_PRESETS.length, '--seg-index': Math.max(0, activePanelPresetIndex) }"
+      >
+        <span v-if="activePanelPresetIndex >= 0" class="seg-pixel-thumb" aria-hidden="true" />
+        <button
+          v-for="preset in PANEL_SIZE_PRESETS"
+          :key="preset.id"
+          type="button"
+          class="mode-btn"
+          :class="{ active: settings.panelWidth === preset.width && settings.panelHeight === preset.height }"
+          :title="`${preset.width} × ${preset.height}`"
+          @click="applyPanelPreset(preset.width, preset.height)"
+        >
+          {{ preset.label }}
+        </button>
+      </div>
+      <div class="slider-row">
+        <label class="slider-label">面板宽度</label>
+        <input
+          type="range"
+          class="opacity-slider"
+          :min="PANEL_WIDTH_MIN"
+          :max="PANEL_WIDTH_MAX"
+          step="4"
+          :style="{ '--slider-pct': `${Math.round(((settings.panelWidth - PANEL_WIDTH_MIN) / (PANEL_WIDTH_MAX - PANEL_WIDTH_MIN)) * 100)}%` }"
+          v-model.number="settings.panelWidth"
+          @input="syncPanelWindowSize(false)"
+          @change="syncPanelWindowSize(true)"
+        />
+        <span class="opacity-value"><StatNumber :value="settings.panelWidth" :size="16" inline /></span>
+      </div>
+      <div class="slider-row">
+        <label class="slider-label">面板高度</label>
+        <input
+          type="range"
+          class="opacity-slider"
+          :min="PANEL_HEIGHT_MIN"
+          :max="PANEL_HEIGHT_MAX"
+          step="4"
+          :style="{ '--slider-pct': `${Math.round(((settings.panelHeight - PANEL_HEIGHT_MIN) / (PANEL_HEIGHT_MAX - PANEL_HEIGHT_MIN)) * 100)}%` }"
+          v-model.number="settings.panelHeight"
+          @input="syncPanelWindowSize(false)"
+          @change="syncPanelWindowSize(true)"
+        />
+        <span class="opacity-value"><StatNumber :value="settings.panelHeight" :size="16" inline /></span>
       </div>
     </div>
 
