@@ -59,7 +59,7 @@ export function useTimerBridge() {
       if (aCore !== bCore) return aCore - bCore
       return (b.updatedAt ?? 0) - (a.updatedAt ?? 0)
     })
-    return prioritized.slice(0, 3).map(t => ({
+    return prioritized.slice(0, 5).map(t => ({
       id: t.id,
       title: t.title,
       priority: t.priority,

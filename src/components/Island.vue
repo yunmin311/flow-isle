@@ -31,6 +31,7 @@ import {
 } from "../composables/useNotifications";
 import type { ScreenshotRecord } from "../composables/useScreenshots";
 import type { IslandFilePreview } from "../composables/useFileShelf";
+import type { IslandClipPreview } from "../composables/useClipboardHistory";
 import type { IslandQuickTask, TimerStatePayload } from "../composables/useTimerBridge";
 
 const { state, setState, setNotificationVisible } = useIslandState();
@@ -57,6 +58,8 @@ let unlistenRadio: (() => void) | null = null;
 let unlistenTelemetry: (() => void) | null = null;
 let unlistenFileShelf: (() => void) | null = null;
 let unlistenFileCopied: (() => void) | null = null;
+let unlistenClipPreview: (() => void) | null = null;
+let unlistenClipCopied: (() => void) | null = null;
 let unlistenOutsideClick: (() => void) | null = null;
 let unlistenDragDrop: (() => void) | null = null;
 let unlistenNotification: (() => void) | null = null;
@@ -83,6 +86,10 @@ const fileShelfCount = ref(0);
 const fileShelfRecent = ref<IslandFilePreview[]>([]);
 const copiedFileId = ref<string | null>(null);
 let copiedFileTimer: number | null = null;
+const clipCount = ref(0);
+const recentClips = ref<IslandClipPreview[]>([]);
+const copiedClipId = ref<string | null>(null);
+let copiedClipTimer: number | null = null;
 
 // 4-stage magnetic file drop states
 const fileDragHover = ref(false);
@@ -203,9 +210,9 @@ async function reportPeekLayout() {
 // 面板是否打开（用于确保面板可见时舞台始终穿透，不挡住面板顶部按钮）
 const panelOpen = ref(false);
 
-// Stage 1: 拖着文件靠近屏幕顶部区域时的磁吸预热态
+// Stage 1: 拖着文件靠近屏幕顶部区域时的磁吸预热态（右键指挥卡展开期绝不触发，避免卡片内点击误收起！）
 const dragApproach = computed(
-    () => dragNear.value && !fileDragHover.value && !panelOpen.value && !showStrip.value,
+    () => dragNear.value && !liveCardOpen.value && !fileDragHover.value && !panelOpen.value && !showStrip.value,
 );
 
 const canShowLiveCard = computed(
@@ -214,7 +221,6 @@ const canShowLiveCard = computed(
         !notificationType.value &&
         !systemPeek.value &&
         !fileDragHover.value &&
-        !dragApproach.value &&
         !dropAbsorbing.value &&
         !dropSettledLabel.value,
 );
@@ -500,6 +506,10 @@ function onHudOpenFile(id: string) {
 
 function onHudRevealFile(id: string) {
     void emitTo("panel", "island-reveal-file", { id }).catch(() => {});
+}
+
+function onHudCopyClip(id: string) {
+    void emitTo("panel", "island-copy-clip", { id }).catch(() => {});
 }
 
 async function onHudOpenFiles() {
@@ -833,14 +843,14 @@ const capsuleRadius = computed(() => capsuleHeight.value / 2);
 const NOTCH_WIDTH = 160;
 const notchWidth = computed(() => NOTCH_WIDTH * (settings.value.islandScale ?? 1));
 
-const cardScale = computed(() => Math.min(settings.value.islandScale ?? 1, 1.15));
+const cardScale = computed(() => Math.min(settings.value.islandScale ?? 1, 1.12));
 
 // 单体物理形变目标尺寸（右键详尽双栏指挥卡 / 四段磁吸文件口袋 / 内联回执）
 const shellWidth = computed(() => {
     const scale = settings.value.islandScale ?? 1;
     if (showStrip.value) return notchWidth.value;
     if (fileDragHover.value) return 368 * scale;
-    if (showHoverMorph.value) return 446 * cardScale.value;
+    if (showHoverMorph.value) return 486 * cardScale.value;
     if (dragApproach.value) return (activeBaseWidth.value + 22) * scale;
     if (dropSettledLabel.value) return 348 * scale;
     return capsuleWidth.value;
@@ -850,7 +860,7 @@ const shellHeight = computed(() => {
     const scale = settings.value.islandScale ?? 1;
     if (showStrip.value) return DOCK_STRIP_WINDOW_H * scale;
     if (fileDragHover.value) return 94 * scale;
-    if (showHoverMorph.value) return 208 * cardScale.value;
+    if (showHoverMorph.value) return 238 * cardScale.value;
     if (dragApproach.value) return (BASE_HEIGHT + 7) * scale;
     return capsuleHeight.value;
 });
@@ -1011,7 +1021,7 @@ onMounted(async () => {
                 nextTaskTitle.value = payload.nextTaskTitle ?? null;
             }
             if (Array.isArray(payload.quickTasks)) {
-                quickTasks.value = payload.quickTasks.slice(0, 3);
+                quickTasks.value = payload.quickTasks.slice(0, 5);
             }
             if (typeof payload.todayPomodoros === "number") {
                 todayPomodoros.value = Math.max(0, payload.todayPomodoros);
@@ -1095,7 +1105,7 @@ onMounted(async () => {
     unlistenFileShelf = await listen<{ count?: number; recentFiles?: IslandFilePreview[] }>("file-shelf-update", ({ payload }) => {
         fileShelfCount.value = Math.max(0, Number(payload?.count ?? 0));
         if (Array.isArray(payload?.recentFiles)) {
-            fileShelfRecent.value = payload.recentFiles.slice(0, 4);
+            fileShelfRecent.value = payload.recentFiles.slice(0, 8);
         }
     });
     emit("file-shelf-request").catch(() => {});
@@ -1107,6 +1117,24 @@ onMounted(async () => {
         copiedFileTimer = window.setTimeout(() => {
             copiedFileId.value = null;
             copiedFileTimer = null;
+        }, 1500);
+    });
+
+    unlistenClipPreview = await listen<{ count?: number; recentClips?: IslandClipPreview[] }>("clipboard-preview-update", ({ payload }) => {
+        clipCount.value = Math.max(0, Number(payload?.count ?? 0));
+        if (Array.isArray(payload?.recentClips)) {
+            recentClips.value = payload.recentClips.slice(0, 8);
+        }
+    });
+    emit("clipboard-preview-request").catch(() => {});
+
+    unlistenClipCopied = await listen<{ ok?: boolean; id?: string }>("island-clip-copied", ({ payload }) => {
+        if (!payload?.ok || !payload.id) return;
+        copiedClipId.value = payload.id;
+        if (copiedClipTimer !== null) window.clearTimeout(copiedClipTimer);
+        copiedClipTimer = window.setTimeout(() => {
+            copiedClipId.value = null;
+            copiedClipTimer = null;
         }, 1500);
     });
 
@@ -1189,6 +1217,7 @@ onUnmounted(() => {
     if (layoutThrottleTimer !== null) window.clearTimeout(layoutThrottleTimer);
     if (layoutSettleTimer !== null) window.clearTimeout(layoutSettleTimer);
     if (copiedFileTimer !== null) window.clearTimeout(copiedFileTimer);
+    if (copiedClipTimer !== null) window.clearTimeout(copiedClipTimer);
     if (dropAbsorbTimer !== null) window.clearTimeout(dropAbsorbTimer);
     if (dropSettledTimer !== null) window.clearTimeout(dropSettledTimer);
     layoutObserver?.disconnect();
@@ -1204,6 +1233,8 @@ onUnmounted(() => {
     unlistenTelemetry?.();
     unlistenFileShelf?.();
     unlistenFileCopied?.();
+    unlistenClipPreview?.();
+    unlistenClipCopied?.();
     unlistenOutsideClick?.();
     unlistenDragDrop?.();
     unlistenNotification?.();
@@ -1333,6 +1364,9 @@ onUnmounted(() => {
                                     :file-count="fileShelfCount"
                                     :recent-files="fileShelfRecent"
                                     :copied-file-id="copiedFileId"
+                                    :clip-count="clipCount"
+                                    :recent-clips="recentClips"
+                                    :copied-clip-id="copiedClipId"
                                     @toggle-timer="onHudToggleTimer"
                                     @skip-timer="onHudSkipTimer"
                                     @start-task="onHudStartTask"
@@ -1345,6 +1379,7 @@ onUnmounted(() => {
                                     @copy-file="onHudCopyFile"
                                     @open-file="onHudOpenFile"
                                     @reveal-file="onHudRevealFile"
+                                    @copy-clip="onHudCopyClip"
                                     @open-files="onHudOpenFiles"
                                     @open-panel="onHudOpenPanel"
                                     @close="closeLiveCard"

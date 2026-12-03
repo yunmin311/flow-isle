@@ -1,10 +1,16 @@
 import { computed, readonly, ref } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
-import { listen } from '@tauri-apps/api/event'
+import { emit, listen } from '@tauri-apps/api/event'
 import { readText, writeText } from '@tauri-apps/plugin-clipboard-manager'
 import { BaseDirectory, mkdir, readTextFile, writeTextFile } from '@tauri-apps/plugin-fs'
 
 export type ClipboardItemKind = 'text' | 'link' | 'code'
+
+export interface IslandClipPreview {
+  id: string
+  text: string
+  kind: ClipboardItemKind
+}
 
 export interface ClipboardItem {
   id: string
@@ -87,9 +93,22 @@ function normalizeList(items: ClipboardItem[]): ClipboardItem[] {
   return [...pinned, ...unpinned.slice(0, MAX_UNPINNED)]
 }
 
+function broadcastClipboardPreview(items = records.value) {
+  const recentClips: IslandClipPreview[] = items.slice(0, 8).map(r => ({
+    id: r.id,
+    text: r.text.replace(/\s+/g, ' ').trim().slice(0, 96),
+    kind: r.kind,
+  }))
+  emit('clipboard-preview-update', {
+    count: items.length,
+    recentClips,
+  }).catch(() => {})
+}
+
 async function persist(items = records.value, active = enabled.value) {
   await mkdir(DIR, { ...FS_OPTS, recursive: true })
   await writeTextFile(FILE, JSON.stringify({ enabled: active, records: items }), FS_OPTS)
+  broadcastClipboardPreview(items)
 }
 
 async function load() {
@@ -116,6 +135,7 @@ async function load() {
   } catch {
     // First launch has no clipboard history yet.
   }
+  broadcastClipboardPreview(records.value)
 }
 
 async function captureText(state: ClipboardWatchState) {
@@ -180,6 +200,14 @@ export function startClipboardHistory() {
       }
     })
     await invoke('start_clipboard_watch').catch(() => {})
+    listen('clipboard-preview-request', () => {
+      broadcastClipboardPreview(records.value)
+    }).catch(() => {})
+    listen<{ id?: string }>('island-copy-clip', async ({ payload }) => {
+      if (!payload?.id) return
+      const ok = await copyItem(payload.id)
+      emit('island-clip-copied', { ok, id: payload.id }).catch(() => {})
+    }).catch(() => {})
   })().catch(() => {
     unlisten?.()
   })

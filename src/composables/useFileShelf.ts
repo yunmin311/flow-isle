@@ -73,7 +73,7 @@ export interface IslandFilePreview {
 
 function broadcastCount() {
   const latest = records.value[0]
-  const recentFiles: IslandFilePreview[] = records.value.slice(0, 4).map(r => ({
+  const recentFiles: IslandFilePreview[] = records.value.slice(0, 8).map(r => ({
     id: r.id,
     name: r.name,
     ext: r.ext,

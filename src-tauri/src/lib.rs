@@ -1454,15 +1454,19 @@ mod mouse_hook {
     static SWALLOW_NEXT_RBUTTONUP: AtomicBool = AtomicBool::new(false);
     static CLICK_WAKE_TX: OnceLock<mpsc::SyncSender<HookWakeEvent>> = OnceLock::new();
 
-    fn point_in_island(x: i32, y: i32) -> bool {
+    fn point_in_island_padded(x: i32, y: i32, pad: i32) -> bool {
         if let Some(layout) = super::island_layout() {
-            x >= layout.x
-                && x <= layout.x + layout.w
-                && y >= layout.y
-                && y <= layout.y + layout.h
+            x >= layout.x - pad
+                && x <= layout.x + layout.w + pad
+                && y >= layout.y - pad
+                && y <= layout.y + layout.h + pad
         } else {
             false
         }
+    }
+
+    fn point_in_island(x: i32, y: i32) -> bool {
+        point_in_island_padded(x, y, 0)
     }
 
     unsafe extern "system" fn hook_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
@@ -1473,8 +1477,8 @@ mod mouse_hook {
 
             if msg == WM_LBUTTONDOWN {
                 let info = &*(lparam.0 as *const MSLLHOOKSTRUCT);
-                let inside = point_in_island(info.pt.x, info.pt.y);
                 if capture {
+                    let inside = point_in_island(info.pt.x, info.pt.y);
                     if let Ok(mut slot) = PENDING_CLICK.lock() {
                         *slot = Some((info.pt.x, info.pt.y, Instant::now()));
                     }
@@ -1484,15 +1488,15 @@ mod mouse_hook {
                         }
                         return LRESULT(1);
                     }
-                } else if !inside {
+                } else if !point_in_island_padded(info.pt.x, info.pt.y, 12) {
                     if let Some(tx) = CLICK_WAKE_TX.get() {
                         let _ = tx.try_send(HookWakeEvent::OutsideClick);
                     }
                 }
             } else if msg == WM_RBUTTONDOWN {
                 let info = &*(lparam.0 as *const MSLLHOOKSTRUCT);
-                let inside = point_in_island(info.pt.x, info.pt.y);
                 if capture {
+                    let inside = point_in_island(info.pt.x, info.pt.y);
                     if inside {
                         if let Ok(mut slot) = PENDING_RIGHT_CLICK.lock() {
                             *slot = Some((info.pt.x, info.pt.y, Instant::now()));
@@ -1503,7 +1507,7 @@ mod mouse_hook {
                         }
                         return LRESULT(1);
                     }
-                } else if !inside {
+                } else if !point_in_island_padded(info.pt.x, info.pt.y, 12) {
                     if let Some(tx) = CLICK_WAKE_TX.get() {
                         let _ = tx.try_send(HookWakeEvent::OutsideClick);
                     }
@@ -1580,6 +1584,10 @@ fn take_pending_right_click_inside<R: Runtime>(window: &WebviewWindow<R>, pad: f
 
 #[cfg(target_os = "windows")]
 fn is_dragging_near_island<R: Runtime>(window: &WebviewWindow<R>) -> bool {
+    // 交互态微卡已展开时本身即接收原生鼠标和拖放事件，切勿把卡片内点击/滑条拖拽误判为靠近拖放
+    if !ISLAND_CLICK_CAPTURE.load(std::sync::atomic::Ordering::Relaxed) {
+        return false;
+    }
     use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON};
     let lbutton_down = unsafe { (GetAsyncKeyState(VK_LBUTTON.0 as i32) as u16 & 0x8000) != 0 };
     if !lbutton_down {

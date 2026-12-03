@@ -92,7 +92,7 @@ export function useDockMode() {
       }
       islandHover.value = input.over
       peekHover.value = input.over_peek
-      dragNear.value = Boolean(input.drag_near)
+      dragNear.value = islandInteractive.value ? false : Boolean(input.drag_near)
       if ((input.over || input.clicked || input.right_clicked) && state.value === 'alert') {
         window.dispatchEvent(new MouseEvent('mousemove'))
       }

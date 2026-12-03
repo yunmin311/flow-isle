@@ -3,12 +3,17 @@ import { computed, ref } from 'vue'
 import type { TimerPhase } from '../composables/useTimer'
 import type { IslandQuickTask } from '../composables/useTimerBridge'
 import type { IslandFilePreview } from '../composables/useFileShelf'
+import type { IslandClipPreview } from '../composables/useClipboardHistory'
 import { fileBadgeLabel, formatFileSize } from '../composables/useFileShelf'
 
 const QUICK_STATIONS = [
   { id: 'coderadio', label: 'Code' },
-  { id: 'lofi', label: 'Lo-Fi' },
+  { id: 'instrumental', label: '器乐' },
+  { id: 'radioparadise', label: '精选' },
   { id: 'scenichd', label: '声景' },
+  { id: 'paradisemellow', label: '温柔' },
+  { id: 'cityfm', label: '都会' },
+  { id: 'lofi', label: 'Lo-Fi' },
   { id: 'lautjazz', label: '爵士' },
 ] as const
 
@@ -37,6 +42,9 @@ const props = defineProps<{
   fileCount: number
   recentFiles: IslandFilePreview[]
   copiedFileId?: string | null
+  clipCount: number
+  recentClips: IslandClipPreview[]
+  copiedClipId?: string | null
 }>()
 
 const emit = defineEmits<{
@@ -52,16 +60,20 @@ const emit = defineEmits<{
   copyFile: [id: string]
   openFile: [id: string]
   revealFile: [id: string]
+  copyClip: [id: string]
   openFiles: []
   openPanel: []
   close: []
 }>()
 
-const manualTab = ref<'files' | 'radio' | null>(null)
+type ContextTab = 'files' | 'clips' | 'radio'
+const manualTab = ref<ContextTab | null>(null)
 
-const activeTab = computed<'files' | 'radio'>(() => {
+const activeTab = computed<ContextTab>(() => {
   if (manualTab.value) return manualTab.value
   if (props.radioPlaying || props.radioLoading) return 'radio'
+  if (props.recentFiles.length > 0) return 'files'
+  if (props.recentClips.length > 0) return 'clips'
   return 'files'
 })
 
@@ -102,6 +114,12 @@ const radioSubtitle = computed(() => {
 
 const effectiveVolume = computed(() => Math.max(0, Math.min(100, Math.round(props.radioVolume ?? 50))))
 
+function clipKindLabel(kind: IslandClipPreview['kind']): string {
+  if (kind === 'link') return '链接'
+  if (kind === 'code') return '代码'
+  return '文本'
+}
+
 function onVolumeInput(event: Event) {
   const value = Number((event.target as HTMLInputElement).value)
   if (Number.isFinite(value)) emit('setRadioVolume', value)
@@ -113,7 +131,7 @@ function onVolumeInput(event: Event) {
     class="nook-card"
     :style="{ '--hud-scale': scale }"
     role="region"
-    aria-label="灵动岛右键实景微卡"
+    aria-label="灵动岛右键快捷指挥卡"
     @click.stop
     @contextmenu.prevent.stop="emit('close')"
   >
@@ -160,7 +178,7 @@ function onVolumeInput(event: Event) {
 
     <!-- 主体双栏 Bento 网格 -->
     <div class="nook-grid">
-      <!-- 左栏：专注计时 + 核心待办快启 -->
+      <!-- 左栏：专注计时 + 快捷核心待办（最多 5 条，支持滚轮） -->
       <div
         class="nook-pane nook-focus-pane"
         :class="{ 'is-running': running, 'is-break': phase === 'break' && hasActiveSession }"
@@ -230,8 +248,7 @@ function onVolumeInput(event: Event) {
           </div>
         </div>
 
-        <!-- 快捷核心待办（直接点击开跑或勾选完成） -->
-        <div class="quick-tasks-box">
+        <div class="quick-tasks-box nook-scroll">
           <template v-if="quickTasks.length > 0">
             <div
               v-for="task in quickTasks"
@@ -254,9 +271,7 @@ function onVolumeInput(event: Event) {
               >
                 <span class="task-name">{{ task.title }}</span>
                 <span v-if="activeTaskId === task.id && running" class="task-live-tag">进行中</span>
-                <span v-else-if="task.pomodoros > 0 || task.estimatedPomodoros" class="task-pomo">
-                  {{ task.estimatedPomodoros ? `${task.pomodoros}/${task.estimatedPomodoros}` : `${task.pomodoros}` }}
-                </span>
+                <span v-else-if="task.pomodoros > 0" class="task-pomo">×{{ task.pomodoros }}</span>
                 <span v-else class="task-go-icon" aria-hidden="true">▶</span>
               </button>
             </div>
@@ -267,7 +282,7 @@ function onVolumeInput(event: Event) {
         </div>
       </div>
 
-      <!-- 右栏：文件托盘（最多 4 条，含大小/复制/打开/定位）⇄ 专注电台卡（含音量与快速切台） -->
+      <!-- 右栏：文件（最多 8 条） / 剪贴板（最多 8 条） / 电台（8 频道速切 + 音量） -->
       <div class="nook-pane nook-context-pane">
         <div class="context-head">
           <div class="ctx-tabs" role="tablist">
@@ -286,6 +301,17 @@ function onVolumeInput(event: Event) {
               type="button"
               role="tab"
               class="ctx-tab"
+              :class="{ active: activeTab === 'clips' }"
+              :aria-selected="activeTab === 'clips'"
+              @click.stop="manualTab = 'clips'"
+            >
+              <span>剪贴板</span>
+              <span v-if="clipCount > 0" class="ctx-num">{{ clipCount }}</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              class="ctx-tab"
               :class="{ active: activeTab === 'radio' }"
               :aria-selected="activeTab === 'radio'"
               @click.stop="manualTab = 'radio'"
@@ -294,11 +320,10 @@ function onVolumeInput(event: Event) {
               <span>电台</span>
             </button>
           </div>
-          <span class="ctx-hint">{{ activeTab === 'files' ? '点行复制' : '实时播控' }}</span>
         </div>
 
-        <!-- 文件托盘实景 -->
-        <div v-if="activeTab === 'files'" class="file-tray-body">
+        <!-- Tab 1 · 文件托盘（最多 8 条，可滚动） -->
+        <div v-if="activeTab === 'files'" class="tray-list-body nook-scroll">
           <template v-if="recentFiles.length > 0">
             <div
               v-for="file in recentFiles"
@@ -358,7 +383,33 @@ function onVolumeInput(event: Event) {
           </button>
         </div>
 
-        <!-- 专注电台实景 -->
+        <!-- Tab 2 · 剪贴板速取（最多 8 条，点行即复制） -->
+        <div v-else-if="activeTab === 'clips'" class="tray-list-body nook-scroll">
+          <template v-if="recentClips.length > 0">
+            <button
+              v-for="clip in recentClips"
+              :key="clip.id"
+              type="button"
+              class="clip-tray-row"
+              :class="{ 'is-copied': copiedClipId === clip.id }"
+              :title="clip.text"
+              @click.stop="emit('copyClip', clip.id)"
+            >
+              <span class="clip-kind-tag" :class="`kind-${clip.kind}`">
+                {{ clipKindLabel(clip.kind) }}
+              </span>
+              <span class="clip-text">{{ clip.text }}</span>
+              <span v-if="copiedClipId === clip.id" class="file-state is-done">✓ 已复制</span>
+              <span v-else class="clip-copy-hint">复制</span>
+            </button>
+          </template>
+          <div v-else class="file-empty-well static-empty">
+            <span class="file-empty-title">暂无剪贴板历史</span>
+            <span class="file-empty-sub">日常 Ctrl+C 复制的文本会自动出现在这里</span>
+          </div>
+        </div>
+
+        <!-- Tab 3 · 专注电台（播控 + 音量条 + 8 频道速切） -->
         <div v-else class="radio-deck-body">
           <div class="radio-info-row">
             <div class="radio-eq" :class="{ playing: radioPlaying }" aria-hidden="true">
@@ -370,51 +421,50 @@ function onVolumeInput(event: Event) {
               </div>
               <div class="radio-sub" :title="radioSubtitle">{{ radioSubtitle }}</div>
             </div>
-          </div>
+            <div class="radio-transport">
+              <button
+                type="button"
+                class="circle-btn ghost xs"
+                title="上一个电台"
+                aria-label="上一个电台"
+                @click.stop="emit('prevRadio')"
+              >
+                <svg width="10" height="10" viewBox="0 0 12 12" fill="none" aria-hidden="true">
+                  <rect x="2.2" y="2.6" width="1.4" height="6.8" rx="0.5" fill="currentColor" />
+                  <path d="M9.6 2.6L4.6 6L9.6 9.4V2.6Z" fill="currentColor" />
+                </svg>
+              </button>
 
-          <div class="radio-transport">
-            <button
-              type="button"
-              class="circle-btn ghost sm"
-              title="上一个电台"
-              aria-label="上一个电台"
-              @click.stop="emit('prevRadio')"
-            >
-              <svg width="11" height="11" viewBox="0 0 12 12" fill="none" aria-hidden="true">
-                <rect x="2.2" y="2.6" width="1.4" height="6.8" rx="0.5" fill="currentColor" />
-                <path d="M9.6 2.6L4.6 6L9.6 9.4V2.6Z" fill="currentColor" />
-              </svg>
-            </button>
+              <button
+                type="button"
+                class="circle-btn primary sm"
+                :class="{ running: radioPlaying }"
+                :title="radioPlaying ? '暂停电台' : '播放电台'"
+                :aria-label="radioPlaying ? '暂停电台' : '播放电台'"
+                @click.stop="emit('toggleRadio')"
+              >
+                <svg v-if="radioPlaying" width="10" height="10" viewBox="0 0 12 12" fill="none" aria-hidden="true">
+                  <rect x="2.6" y="2.2" width="2.4" height="7.6" rx="0.8" fill="currentColor" />
+                  <rect x="7" y="2.2" width="2.4" height="7.6" rx="0.8" fill="currentColor" />
+                </svg>
+                <svg v-else width="10" height="10" viewBox="0 0 12 12" fill="none" aria-hidden="true">
+                  <path d="M3.4 2.1L9.6 6L3.4 9.9V2.1Z" fill="currentColor" />
+                </svg>
+              </button>
 
-            <button
-              type="button"
-              class="circle-btn primary sm"
-              :class="{ running: radioPlaying }"
-              :title="radioPlaying ? '暂停电台' : '播放电台'"
-              :aria-label="radioPlaying ? '暂停电台' : '播放电台'"
-              @click.stop="emit('toggleRadio')"
-            >
-              <svg v-if="radioPlaying" width="10" height="10" viewBox="0 0 12 12" fill="none" aria-hidden="true">
-                <rect x="2.6" y="2.2" width="2.4" height="7.6" rx="0.8" fill="currentColor" />
-                <rect x="7" y="2.2" width="2.4" height="7.6" rx="0.8" fill="currentColor" />
-              </svg>
-              <svg v-else width="10" height="10" viewBox="0 0 12 12" fill="none" aria-hidden="true">
-                <path d="M3.4 2.1L9.6 6L3.4 9.9V2.1Z" fill="currentColor" />
-              </svg>
-            </button>
-
-            <button
-              type="button"
-              class="circle-btn ghost sm"
-              title="下一个电台"
-              aria-label="下一个电台"
-              @click.stop="emit('nextRadio')"
-            >
-              <svg width="11" height="11" viewBox="0 0 12 12" fill="none" aria-hidden="true">
-                <path d="M2.4 2.6L7.4 6L2.4 9.4V2.6Z" fill="currentColor" />
-                <rect x="8.4" y="2.6" width="1.4" height="6.8" rx="0.5" fill="currentColor" />
-              </svg>
-            </button>
+              <button
+                type="button"
+                class="circle-btn ghost xs"
+                title="下一个电台"
+                aria-label="下一个电台"
+                @click.stop="emit('nextRadio')"
+              >
+                <svg width="10" height="10" viewBox="0 0 12 12" fill="none" aria-hidden="true">
+                  <path d="M2.4 2.6L7.4 6L2.4 9.4V2.6Z" fill="currentColor" />
+                  <rect x="8.4" y="2.6" width="1.4" height="6.8" rx="0.5" fill="currentColor" />
+                </svg>
+              </button>
+            </div>
           </div>
 
           <label class="radio-vol-row" title="调节专注电台音量" @click.stop>
@@ -562,7 +612,7 @@ function onVolumeInput(event: Event) {
 
 .nook-grid {
   display: grid;
-  grid-template-columns: 1.08fr 1fr;
+  grid-template-columns: 0.96fr 1.12fr;
   gap: calc(8px * var(--hud-scale, 1));
   flex: 1;
   min-height: 0;
@@ -571,7 +621,6 @@ function onVolumeInput(event: Event) {
 .nook-pane {
   display: flex;
   flex-direction: column;
-  justify-content: space-between;
   min-width: 0;
   min-height: 0;
   padding: calc(9px * var(--hud-scale, 1)) calc(10px * var(--hud-scale, 1));
@@ -594,6 +643,7 @@ function onVolumeInput(event: Event) {
   display: flex;
   flex-direction: column;
   gap: calc(7px * var(--hud-scale, 1));
+  flex-shrink: 0;
 }
 
 .focus-head {
@@ -690,7 +740,7 @@ function onVolumeInput(event: Event) {
 
 .clock-readout {
   font-family: var(--font-mono);
-  font-size: calc(20px * var(--hud-scale, 1));
+  font-size: calc(21px * var(--hud-scale, 1));
   font-weight: 700;
   letter-spacing: -0.02em;
   line-height: 1;
@@ -762,8 +812,13 @@ function onVolumeInput(event: Event) {
 }
 
 .circle-btn.sm {
-  width: calc(25px * var(--hud-scale, 1));
-  height: calc(25px * var(--hud-scale, 1));
+  width: calc(26px * var(--hud-scale, 1));
+  height: calc(26px * var(--hud-scale, 1));
+}
+
+.circle-btn.xs {
+  width: calc(22px * var(--hud-scale, 1));
+  height: calc(22px * var(--hud-scale, 1));
 }
 
 .circle-btn.primary {
@@ -794,11 +849,30 @@ function onVolumeInput(event: Event) {
   border-color: color-mix(in srgb, var(--v2-accent) 30%, var(--v2-line));
 }
 
+.nook-scroll {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--v2-line) transparent;
+}
+
+.nook-scroll::-webkit-scrollbar {
+  width: 4px;
+}
+
+.nook-scroll::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: var(--v2-line);
+}
+
 /* 快捷待办区 */
 .quick-tasks-box {
   display: flex;
   flex-direction: column;
   gap: calc(3px * var(--hud-scale, 1));
+  flex: 1;
+  min-height: 0;
+  margin-top: calc(7px * var(--hud-scale, 1));
   padding-top: calc(6px * var(--hud-scale, 1));
   border-top: 1px solid var(--v2-line-soft);
 }
@@ -807,10 +881,11 @@ function onVolumeInput(event: Event) {
   display: flex;
   align-items: center;
   gap: 5px;
-  height: calc(22px * var(--hud-scale, 1));
+  height: calc(23px * var(--hud-scale, 1));
   padding: 0 5px;
   border-radius: 6px;
   background: transparent;
+  flex-shrink: 0;
   transition: background-color 110ms ease;
 }
 
@@ -902,12 +977,12 @@ function onVolumeInput(event: Event) {
   display: flex;
   align-items: center;
   justify-content: center;
-  height: calc(36px * var(--hud-scale, 1));
+  flex: 1;
   font-size: calc(10.5px * var(--hud-scale, 1));
   color: var(--v2-muted);
 }
 
-/* 右栏：文件托盘 ⇄ 电台 */
+/* 右栏：文件 / 剪贴板 / 电台 */
 .context-head {
   display: flex;
   align-items: center;
@@ -917,11 +992,12 @@ function onVolumeInput(event: Event) {
 }
 
 .ctx-tabs {
-  display: inline-flex;
-  align-items: center;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  width: 100%;
   gap: 2px;
   padding: 2px;
-  border-radius: 7px;
+  border-radius: 8px;
   background: var(--ui-well);
   border: 1px solid var(--v2-line-soft);
 }
@@ -929,10 +1005,11 @@ function onVolumeInput(event: Event) {
 .ctx-tab {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 3px;
-  height: calc(19px * var(--hud-scale, 1));
-  padding: 0 calc(8px * var(--hud-scale, 1));
-  border-radius: 5px;
+  height: calc(20px * var(--hud-scale, 1));
+  padding: 0 4px;
+  border-radius: 6px;
   border: 0;
   background: transparent;
   color: var(--v2-secondary);
@@ -968,20 +1045,14 @@ function onVolumeInput(event: Event) {
   background: var(--v2-break);
 }
 
-.ctx-hint {
-  font-size: calc(10px * var(--hud-scale, 1));
-  color: var(--v2-muted);
-  white-space: nowrap;
-}
-
-.file-tray-body {
+.tray-list-body {
   display: flex;
   flex-direction: column;
-  justify-content: flex-start;
   gap: calc(4px * var(--hud-scale, 1));
   flex: 1;
   min-height: 0;
   margin-top: calc(7px * var(--hud-scale, 1));
+  padding-right: 2px;
 }
 
 .file-tray-row {
@@ -994,6 +1065,7 @@ function onVolumeInput(event: Event) {
   border-radius: calc(7px * var(--hud-scale, 1));
   border: 1px solid var(--v2-line-soft);
   background: var(--ui-well);
+  flex-shrink: 0;
   box-sizing: border-box;
   transition: background-color 120ms ease, border-color 120ms ease;
 }
@@ -1003,7 +1075,8 @@ function onVolumeInput(event: Event) {
   border-color: color-mix(in srgb, var(--v2-accent) 36%, var(--v2-line));
 }
 
-.file-tray-row.is-copied {
+.file-tray-row.is-copied,
+.clip-tray-row.is-copied {
   background: color-mix(in srgb, var(--v2-break) 15%, var(--ui-well));
   border-color: color-mix(in srgb, var(--v2-break) 42%, transparent);
 }
@@ -1101,6 +1174,77 @@ function onVolumeInput(event: Event) {
   color: var(--v2-accent);
 }
 
+/* 剪贴板速取行 */
+.clip-tray-row {
+  display: flex;
+  align-items: center;
+  gap: calc(6px * var(--hud-scale, 1));
+  width: 100%;
+  height: calc(27px * var(--hud-scale, 1));
+  padding: 0 calc(7px * var(--hud-scale, 1));
+  border-radius: calc(7px * var(--hud-scale, 1));
+  border: 1px solid var(--v2-line-soft);
+  background: var(--ui-well);
+  color: var(--v2-ink);
+  font-family: inherit;
+  text-align: left;
+  flex-shrink: 0;
+  cursor: pointer;
+  box-sizing: border-box;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+
+.clip-tray-row:hover {
+  background: var(--ui-hover);
+  border-color: color-mix(in srgb, var(--v2-accent) 36%, var(--v2-line));
+}
+
+.clip-kind-tag {
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: var(--v2-surface);
+  color: var(--v2-secondary);
+  font-size: calc(8.5px * var(--hud-scale, 1));
+  font-weight: 650;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.clip-kind-tag.kind-link {
+  background: var(--v2-accent-soft);
+  color: var(--v2-accent);
+}
+
+.clip-kind-tag.kind-code {
+  background: color-mix(in srgb, var(--v2-break) 16%, transparent);
+  color: var(--v2-break);
+}
+
+.clip-text {
+  flex: 1;
+  min-width: 0;
+  font-size: calc(11px * var(--hud-scale, 1));
+  font-weight: 500;
+  color: var(--v2-ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.clip-copy-hint {
+  font-size: calc(9.5px * var(--hud-scale, 1));
+  font-weight: 600;
+  color: var(--v2-accent);
+  opacity: 0;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: opacity 100ms ease;
+}
+
+.clip-tray-row:hover .clip-copy-hint {
+  opacity: 1;
+}
+
 .file-empty-well {
   display: flex;
   flex-direction: column;
@@ -1117,7 +1261,11 @@ function onVolumeInput(event: Event) {
   transition: border-color 120ms ease, background-color 120ms ease;
 }
 
-.file-empty-well:hover {
+.file-empty-well.static-empty {
+  cursor: default;
+}
+
+.file-empty-well:not(.static-empty):hover {
   border-color: var(--v2-accent);
   background: var(--ui-well);
 }
@@ -1138,7 +1286,7 @@ function onVolumeInput(event: Event) {
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  gap: calc(6px * var(--hud-scale, 1));
+  gap: calc(7px * var(--hud-scale, 1));
   flex: 1;
   min-height: 0;
   margin-top: calc(7px * var(--hud-scale, 1));
@@ -1147,7 +1295,7 @@ function onVolumeInput(event: Event) {
 .radio-info-row {
   display: flex;
   align-items: center;
-  gap: calc(8px * var(--hud-scale, 1));
+  gap: calc(7px * var(--hud-scale, 1));
   min-width: 0;
 }
 
@@ -1156,7 +1304,7 @@ function onVolumeInput(event: Event) {
   align-items: flex-end;
   justify-content: center;
   gap: 2px;
-  width: calc(26px * var(--hud-scale, 1));
+  width: calc(24px * var(--hud-scale, 1));
   height: calc(24px * var(--hud-scale, 1));
   padding: 4px 3px;
   border-radius: 7px;
@@ -1220,10 +1368,10 @@ function onVolumeInput(event: Event) {
 }
 
 .radio-transport {
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  justify-content: center;
-  gap: calc(12px * var(--hud-scale, 1));
+  gap: 4px;
+  flex-shrink: 0;
 }
 
 .radio-vol-row {
@@ -1262,14 +1410,14 @@ function onVolumeInput(event: Event) {
 }
 
 .radio-preset-chip {
-  height: calc(22px * var(--hud-scale, 1));
+  height: calc(24px * var(--hud-scale, 1));
   padding: 0 4px;
   border-radius: 6px;
   border: 1px solid var(--v2-line-soft);
   background: var(--ui-well);
   color: var(--v2-secondary);
   font-family: inherit;
-  font-size: calc(10px * var(--hud-scale, 1));
+  font-size: calc(10.5px * var(--hud-scale, 1));
   font-weight: 550;
   white-space: nowrap;
   cursor: pointer;
