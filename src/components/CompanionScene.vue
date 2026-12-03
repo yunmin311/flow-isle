@@ -1,5 +1,10 @@
 <script setup lang="ts">
-import type { CompanionBackgroundEffect, CompanionPlacement, CompanionStage } from '../composables/useCompanion'
+import type {
+  CompanionBackgroundEffect,
+  CompanionFrameId,
+  CompanionPlacement,
+  CompanionStage,
+} from '../composables/useCompanion'
 
 withDefaults(
   defineProps<{
@@ -13,6 +18,8 @@ withDefaults(
     size?: number
     effect?: CompanionBackgroundEffect
     stageTier?: CompanionStage['tier']
+    badgeUrl?: string
+    frameStyle?: CompanionFrameId
   }>(),
   {
     family: 'cat',
@@ -21,6 +28,8 @@ withDefaults(
     size: 72,
     effect: 'none',
     stageTier: 'new',
+    badgeUrl: '',
+    frameStyle: 'classic',
   },
 )
 </script>
@@ -149,6 +158,55 @@ withDefaults(
       />
     </g>
 
+    <!-- 里程碑纪念相框叠加层（星芒 / 琉璃 / 金辉） -->
+    <g v-if="mode === 'scene' && frameStyle === 'star'" class="frame-layer frame-star" aria-hidden="true">
+      <rect x="0.75" y="0.75" width="70.5" height="70.5" fill="none" stroke="rgba(253, 230, 138, 0.52)" stroke-width="1.2" />
+      <!-- 四角像素星芒角标 -->
+      <path d="M2 7V2H7 M65 2H70V7 M2 65V70H7 M65 70H70V65" fill="none" stroke="#fde68a" stroke-width="1.5" stroke-linecap="square" />
+      <rect class="fx-twinkle d1" x="4" y="4" width="1.8" height="1.8" fill="#fffbeb" />
+      <rect class="fx-twinkle d3" x="66.2" y="66.2" width="1.8" height="1.8" fill="#fffbeb" />
+    </g>
+
+    <g v-else-if="mode === 'scene' && frameStyle === 'glass'" class="frame-layer frame-glass" aria-hidden="true">
+      <rect x="0.75" y="0.75" width="70.5" height="70.5" fill="none" stroke="rgba(186, 230, 253, 0.72)" stroke-width="1.4" />
+      <rect x="2.6" y="2.6" width="66.8" height="66.8" fill="none" stroke="rgba(224, 242, 254, 0.42)" stroke-width="0.75" />
+      <path d="M3 11L11 3 M61 69L69 61" stroke="rgba(240, 249, 255, 0.65)" stroke-width="1" stroke-linecap="square" />
+      <rect class="fx-twinkle d2" x="4" y="66" width="1.6" height="1.6" fill="#e0f2fe" />
+    </g>
+
+    <g v-else-if="mode === 'scene' && frameStyle === 'gold'" class="frame-layer frame-gold" aria-hidden="true">
+      <rect x="0.75" y="0.75" width="70.5" height="70.5" fill="none" stroke="#f59e0b" stroke-width="1.6" />
+      <rect x="2.75" y="2.75" width="66.5" height="66.5" fill="none" stroke="rgba(254, 240, 138, 0.68)" stroke-width="0.8" />
+      <path d="M2 8V2H8 M64 2H70V8 M2 64V70H8 M64 70H70V64" fill="none" stroke="#fef08a" stroke-width="1.7" stroke-linecap="square" />
+      <rect class="fx-twinkle d1" x="4" y="4" width="2" height="2" fill="#fffbeb" />
+      <rect class="fx-twinkle d2" x="66" y="4" width="2" height="2" fill="#fef08a" />
+      <rect class="fx-twinkle d3" x="4" y="66" width="2" height="2" fill="#fef08a" />
+      <rect class="fx-twinkle d4" x="66" y="66" width="2" height="2" fill="#fffbeb" />
+    </g>
+
+    <!-- 佩戴的里程碑像素印记章（右上角精致小印记） -->
+    <g v-if="mode === 'scene' && badgeUrl" class="pinned-badge-stamp" aria-hidden="true">
+      <rect
+        x="51"
+        y="4"
+        width="17"
+        height="17"
+        rx="3.2"
+        fill="rgba(20, 20, 24, 0.48)"
+        stroke="rgba(253, 230, 138, 0.62)"
+        stroke-width="0.85"
+      />
+      <image
+        :href="badgeUrl"
+        x="52"
+        y="5"
+        width="15"
+        height="15"
+        preserveAspectRatio="xMidYMid meet"
+        style="image-rendering: pixelated"
+      />
+    </g>
+
     <!-- 轻拍互动时冒出像素小爱心 -->
     <g v-if="hopping" class="pet-love-heart" aria-hidden="true">
       <rect x="33" y="10" width="2" height="2" fill="#f43f5e" />
@@ -241,7 +299,9 @@ withDefaults(
 }
 
 /* ===== 背景氛围像素动效 ===== */
-.fx-layer {
+.fx-layer,
+.frame-layer,
+.pinned-badge-stamp {
   pointer-events: none;
 }
 

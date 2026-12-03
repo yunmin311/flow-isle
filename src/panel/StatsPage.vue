@@ -15,9 +15,22 @@ type SectionId = 'stats' | 'counters' | 'companions'
 defineEmits<{ back: [] }>()
 
 const { todayStat, weekStats, monthStats, allTimeStats, summarizeStats, getDateString, getMonthStats, dailyStats } = useDailyStats()
-const { starAchievements, streakAchievements, specialAchievements, state } = useAchievements()
+const {
+  starAchievements,
+  streakAchievements,
+  specialAchievements,
+  state,
+  nextMilestone,
+  achievementStarlightBonus,
+} = useAchievements()
 const { tasks } = useTasks()
-const { statsSection } = useCompanion()
+const {
+  statsSection,
+  selectedCompanion,
+  companionDisplayName,
+  pinnedBadgeId,
+  pinCompanionBadge,
+} = useCompanion()
 const {
   counters,
   totalAccumulatedCount,
@@ -35,7 +48,16 @@ const currentMonth = ref(new Date())
 const heatExpanded = ref(false)
 const selectedDate = ref<string | null>(getDateString())
 const selectedBadge = ref<Achievement | null>(null)
-const showAchievements = ref(false)
+const currentCompanionName = computed(() => companionDisplayName(selectedCompanion.value))
+const currentPinnedId = computed(() => pinnedBadgeId(selectedCompanion.value.id))
+
+function handleQuickPinFromStats(item: Achievement, event: MouseEvent) {
+  if (item.unlockedAt === null) return
+  const nextId = currentPinnedId.value === item.id ? null : item.id
+  if (pinCompanionBadge(selectedCompanion.value.id, nextId)) {
+    triggerPixelBurstFromEvent(event, nextId ? 'gold' : 'accent', nextId ? 9 : 5)
+  }
+}
 
 // Counter creation state
 const newCounterName = ref('')
@@ -566,28 +588,90 @@ function steppedBarHeight(pomodoros: number): string {
           </div>
         </section>
 
-        <!-- Compact Achievements Bento -->
+        <!-- Companion Milestone Bridge Card -->
         <section class="achievements-card">
-          <button type="button" class="ach-header-btn" @click="showAchievements = !showAchievements">
-            <span class="bento-label">里程碑徽章</span>
-            <span class="ach-progress">{{ unlockedCount }} / {{ allAchievements.length }} {{ showAchievements ? '▴' : '▾' }}</span>
-          </button>
+          <div class="ach-bridge-head">
+            <div class="ach-bridge-title">
+              <img
+                :src="selectedCompanion.sitUrl"
+                :alt="currentCompanionName"
+                width="20"
+                height="20"
+                class="ach-companion-mini"
+              />
+              <span class="bento-label">伙伴里程碑</span>
+              <span class="ach-progress">{{ unlockedCount }} / {{ allAchievements.length }}</span>
+            </div>
+            <button
+              type="button"
+              class="ach-album-link"
+              @click="statsSection = 'companions'"
+            >
+              去相册佩戴 →
+            </button>
+          </div>
 
-          <div v-if="showAchievements" class="ach-grid">
+          <div class="ach-crest-strip" role="group" aria-label="里程碑像素印记预览">
             <button
               v-for="item in allAchievements"
               :key="item.id"
               type="button"
-              class="ach-pill"
-              :class="{ unlocked: item.unlockedAt !== null, selected: selectedBadge?.id === item.id }"
+              class="ach-crest-slot"
+              :class="{
+                unlocked: item.unlockedAt !== null,
+                selected: selectedBadge?.id === item.id,
+                pinned: currentPinnedId === item.id,
+              }"
+              :title="`${item.name} · ${item.description}（${item.rewardLabel}）`"
               @click="toggleBadge(item, $event)"
             >
-              <span class="ach-dot" aria-hidden="true" />
-              <span class="ach-name">{{ item.name }}</span>
+              <img
+                v-if="selectedCompanion.badges[item.id]"
+                :src="selectedCompanion.badges[item.id]"
+                :alt="item.name"
+                width="24"
+                height="24"
+                class="ach-crest-img"
+              />
+              <span v-else class="ach-crest-fallback">{{ item.icon }}</span>
+              <span v-if="currentPinnedId === item.id" class="ach-pin-dot" aria-hidden="true" />
             </button>
           </div>
-          <div v-if="showAchievements && selectedBadge" class="ach-detail">
-            <strong>{{ selectedBadge.name }}</strong> · {{ selectedBadge.description }}
+
+          <div v-if="selectedBadge" class="ach-detail">
+            <div class="ach-detail-top">
+              <strong>{{ selectedBadge.name }}</strong>
+              <span class="ach-detail-reward">{{ selectedBadge.rewardLabel }}</span>
+            </div>
+            <div class="ach-detail-bottom">
+              <span>{{ selectedBadge.description }}（{{ selectedBadge.progress }}/{{ selectedBadge.target }}）</span>
+              <button
+                v-if="selectedBadge.unlockedAt !== null"
+                type="button"
+                class="ach-pin-btn"
+                :class="{ active: currentPinnedId === selectedBadge.id }"
+                @click="handleQuickPinFromStats(selectedBadge, $event)"
+              >
+                {{ currentPinnedId === selectedBadge.id ? '已佩戴 ✓' : `戴给${currentCompanionName}` }}
+              </button>
+            </div>
+          </div>
+
+          <div v-else-if="nextMilestone" class="ach-next-row">
+            <div class="ach-next-copy">
+              <span class="ach-next-label">下一站「{{ nextMilestone.name }}」</span>
+              <span class="ach-next-reward">{{ nextMilestone.rewardLabel }}</span>
+            </div>
+            <div class="ach-next-meter">
+              <div class="ach-next-bar">
+                <span :style="{ width: `${Math.min(100, Math.round((nextMilestone.progress / nextMilestone.target) * 100))}%` }" />
+              </div>
+              <span class="ach-next-nums">{{ nextMilestone.progress }}/{{ nextMilestone.target }}</span>
+            </div>
+          </div>
+
+          <div v-else class="ach-all-done">
+            ✦ 全部里程碑已达成 · 共获赠 +{{ achievementStarlightBonus }} 星光
           </div>
         </section>
       </div>
@@ -1105,12 +1189,12 @@ function steppedBarHeight(pomodoros: number): string {
   color: var(--v2-break);
 }
 
-/* Achievements Collapsible Card */
+/* Companion Milestone Bridge Card */
 .achievements-card {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 10px 12px;
+  padding: 11px 12px;
   border-radius: 13px;
   border: 1px solid var(--v2-line-soft);
   background: var(--v2-surface);
@@ -1118,71 +1202,237 @@ function steppedBarHeight(pomodoros: number): string {
   flex-shrink: 0;
 }
 
-.ach-header-btn {
+.ach-bridge-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  width: 100%;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  font-family: inherit;
-  cursor: pointer;
+  gap: 8px;
+}
+
+.ach-bridge-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.ach-companion-mini {
+  width: 20px;
+  height: 20px;
+  image-rendering: pixelated;
+  flex-shrink: 0;
 }
 
 .ach-progress {
-  font-size: 11px;
-  font-weight: 600;
+  font-size: 10.5px;
+  font-weight: 650;
   color: var(--v2-muted);
   font-variant-numeric: tabular-nums;
 }
 
-.ach-grid {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 5px;
-}
-
-.ach-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 4px 8px;
-  border-radius: 7px;
-  border: 1px solid var(--v2-line-soft);
-  background: var(--ui-well);
-  color: var(--v2-muted);
-  font-family: inherit;
-  font-size: 10.5px;
-  cursor: pointer;
-  opacity: 0.6;
-}
-
-.ach-pill.unlocked {
-  opacity: 1;
-  color: var(--v2-ink);
-  border-color: color-mix(in srgb, var(--v2-accent) 26%, var(--v2-line));
-}
-
-.ach-pill.selected {
+.ach-album-link {
+  padding: 2px 8px;
+  border-radius: 6px;
+  border: 1px solid color-mix(in srgb, var(--v2-accent) 26%, var(--v2-line));
   background: var(--v2-accent-soft);
   color: var(--v2-accent);
+  font-family: inherit;
+  font-size: 10.5px;
+  font-weight: 600;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 140ms ease, color 140ms ease;
 }
 
-.ach-dot {
+.ach-album-link:hover {
+  background: var(--v2-accent);
+  color: var(--v2-on-accent);
+}
+
+.ach-crest-strip {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.ach-crest-slot {
+  position: relative;
+  aspect-ratio: 1;
+  padding: 2px;
+  border-radius: 8px;
+  border: 1px solid var(--v2-line-soft);
+  background: var(--ui-well);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: border-color 140ms ease, background-color 140ms ease, transform 120ms ease;
+}
+
+.ach-crest-slot:hover {
+  border-color: color-mix(in srgb, var(--v2-accent) 34%, var(--v2-line));
+  transform: translateY(-1px);
+}
+
+.ach-crest-slot.unlocked {
+  background: var(--v2-surface);
+  border-color: color-mix(in srgb, var(--v2-accent) 24%, var(--v2-line));
+}
+
+.ach-crest-slot.selected {
+  border-color: var(--v2-accent);
+  background: var(--v2-accent-soft);
+}
+
+.ach-crest-slot.pinned {
+  border-color: var(--v2-accent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--v2-accent) 28%, transparent);
+}
+
+.ach-crest-img {
+  width: 24px;
+  height: 24px;
+  display: block;
+  image-rendering: pixelated;
+  filter: grayscale(0.9) opacity(0.4);
+  transition: filter 160ms ease;
+}
+
+.ach-crest-slot.unlocked .ach-crest-img {
+  filter: none;
+}
+
+.ach-crest-fallback {
+  font-size: 11px;
+  color: var(--v2-muted);
+}
+
+.ach-pin-dot {
+  position: absolute;
+  top: 2px;
+  right: 2px;
   width: 5px;
   height: 5px;
   border-radius: 1px;
-  background: currentColor;
+  background: var(--v2-accent);
 }
 
 .ach-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
   padding: 7px 9px;
   border-radius: 8px;
   background: var(--ui-well);
-  font-size: 11px;
+  font-size: 10.5px;
   color: var(--v2-secondary);
   line-height: 1.45;
+}
+
+.ach-detail-top,
+.ach-detail-bottom {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ach-detail-top strong {
+  color: var(--v2-ink);
+  font-size: 11px;
+}
+
+.ach-detail-reward {
+  color: var(--v2-accent);
+  font-weight: 600;
+  font-size: 10px;
+}
+
+.ach-pin-btn {
+  padding: 2px 7px;
+  border-radius: 5px;
+  border: 1px solid color-mix(in srgb, var(--v2-accent) 30%, transparent);
+  background: var(--v2-surface);
+  color: var(--v2-accent);
+  font-family: inherit;
+  font-size: 10px;
+  font-weight: 650;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.ach-pin-btn.active {
+  background: var(--v2-accent);
+  color: var(--v2-on-accent);
+}
+
+.ach-next-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 9px;
+  border-radius: 8px;
+  background: var(--ui-well);
+}
+
+.ach-next-copy {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 10.5px;
+}
+
+.ach-next-label {
+  color: var(--v2-ink);
+  font-weight: 600;
+}
+
+.ach-next-reward {
+  color: var(--v2-accent);
+  font-size: 10px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ach-next-meter {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.ach-next-bar {
+  flex: 1;
+  height: 4px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--v2-line) 75%, transparent);
+  overflow: hidden;
+}
+
+.ach-next-bar > span {
+  display: block;
+  height: 100%;
+  background: var(--v2-accent);
+  transition: width 240ms ease;
+}
+
+.ach-next-nums {
+  font-size: 10px;
+  font-weight: 650;
+  color: var(--v2-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.ach-all-done {
+  padding: 6px 9px;
+  border-radius: 8px;
+  background: var(--v2-accent-soft);
+  color: var(--v2-accent);
+  font-size: 10.5px;
+  font-weight: 600;
+  text-align: center;
 }
 
 /* ===== Tab 2: Counters & Accumulation ===== */

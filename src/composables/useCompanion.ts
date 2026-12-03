@@ -3,6 +3,23 @@ import { emit, listen } from '@tauri-apps/api/event'
 import { BaseDirectory, mkdir, readTextFile, writeTextFile } from '@tauri-apps/plugin-fs'
 import catalog from '../data/companionCatalog.json'
 import { useDailyStats } from './useDailyStats'
+import { useAchievements, type CompanionFrameUnlockId } from './useAchievements'
+
+export type CompanionFrameId = 'classic' | CompanionFrameUnlockId
+
+export interface CompanionFrameSpec {
+  id: CompanionFrameId
+  name: string
+  requiredAchievementId: string | null
+  unlockHint: string
+}
+
+export const COMPANION_FRAMES: CompanionFrameSpec[] = [
+  { id: 'classic', name: '素净框', requiredAchievementId: null, unlockHint: '默认纪念相框' },
+  { id: 'star', name: '星芒框', requiredAchievementId: 'star-1', unlockHint: '解锁「启明星」(10 番茄) 获赠' },
+  { id: 'glass', name: '琉璃框', requiredAchievementId: 'star-2', unlockHint: '解锁「晨曦星」(50 番茄) 获赠' },
+  { id: 'gold', name: '金辉框', requiredAchievementId: 'star-3', unlockHint: '解锁「璀璨星」(200 番茄) 获赠' },
+]
 
 export const ALBUM_MINUTES = 120
 export const COMPANION_FILE = 'focus-island/companions.json'
@@ -71,6 +88,8 @@ export interface CompanionSyncPayload {
   unlockedBackgrounds?: string[]
   spentBackgroundPoints?: number
   selectedBackgrounds?: Record<string, string>
+  pinnedBadges?: Record<string, string>
+  selectedFrames?: Record<string, CompanionFrameId>
 }
 
 export type CompanionReactionKind = 'mail' | 'notif' | 'task-done' | 'done'
@@ -242,6 +261,8 @@ const companionRecords = ref<Record<string, CompanionRecord>>({})
 const unlockedBackgrounds = ref<string[]>([])
 const spentBackgroundPoints = ref<number>(0)
 const selectedBackgrounds = ref<Record<string, string>>({})
+const pinnedBadges = ref<Record<string, string>>({})
+const selectedFrames = ref<Record<string, CompanionFrameId>>({})
 const loaded = ref(false)
 const statsSection = ref<'stats' | 'counters' | 'companions'>('stats')
 
@@ -361,6 +382,38 @@ function normalizeSpentPoints(raw: unknown): number {
   return typeof raw === 'number' && Number.isFinite(raw) && raw >= 0 ? Math.floor(raw) : 0
 }
 
+const VALID_BADGE_IDS = new Set<string>(BADGE_ACHIEVEMENT_ORDER)
+const VALID_FRAME_IDS = new Set<CompanionFrameId>(COMPANION_FRAMES.map(f => f.id))
+
+function normalizePinnedBadges(raw: unknown): Record<string, string> {
+  if (!raw || typeof raw !== 'object') return {}
+  const validAnimals = new Set(companionAnimals.map(a => a.id))
+  const clean: Record<string, string> = {}
+  for (const [animalId, badgeId] of Object.entries(raw as Record<string, unknown>)) {
+    if (validAnimals.has(animalId) && typeof badgeId === 'string' && VALID_BADGE_IDS.has(badgeId)) {
+      clean[animalId] = badgeId
+    }
+  }
+  return clean
+}
+
+function normalizeSelectedFrames(raw: unknown): Record<string, CompanionFrameId> {
+  if (!raw || typeof raw !== 'object') return {}
+  const validAnimals = new Set(companionAnimals.map(a => a.id))
+  const clean: Record<string, CompanionFrameId> = {}
+  for (const [animalId, frameId] of Object.entries(raw as Record<string, unknown>)) {
+    if (
+      validAnimals.has(animalId)
+      && typeof frameId === 'string'
+      && VALID_FRAME_IDS.has(frameId as CompanionFrameId)
+      && frameId !== 'classic'
+    ) {
+      clean[animalId] = frameId as CompanionFrameId
+    }
+  }
+  return clean
+}
+
 async function loadFromDisk() {
   try {
     const raw = await readTextFile(COMPANION_FILE, { baseDir: BaseDirectory.AppData })
@@ -371,12 +424,16 @@ async function loadFromDisk() {
     unlockedBackgrounds.value = normalizeUnlockedBackgrounds(parsed.unlockedBackgrounds)
     spentBackgroundPoints.value = normalizeSpentPoints(parsed.spentBackgroundPoints)
     selectedBackgrounds.value = normalizeSelectedBackgrounds(parsed.selectedBackgrounds)
+    pinnedBadges.value = normalizePinnedBadges(parsed.pinnedBadges)
+    selectedFrames.value = normalizeSelectedFrames(parsed.selectedFrames)
   } catch {
     selectedId.value = DEFAULT_COMPANION_ID
     companionRecords.value = {}
     unlockedBackgrounds.value = []
     spentBackgroundPoints.value = 0
     selectedBackgrounds.value = {}
+    pinnedBadges.value = {}
+    selectedFrames.value = {}
   } finally {
     suppressEmit = false
     loaded.value = true
@@ -390,6 +447,8 @@ function buildSyncPayload(): CompanionSyncPayload {
     unlockedBackgrounds: unlockedBackgrounds.value,
     spentBackgroundPoints: spentBackgroundPoints.value,
     selectedBackgrounds: selectedBackgrounds.value,
+    pinnedBadges: pinnedBadges.value,
+    selectedFrames: selectedFrames.value,
   }
 }
 
@@ -411,7 +470,7 @@ function broadcastState() {
 }
 
 watch(
-  [selectedId, companionRecords, unlockedBackgrounds, spentBackgroundPoints, selectedBackgrounds],
+  [selectedId, companionRecords, unlockedBackgrounds, spentBackgroundPoints, selectedBackgrounds, pinnedBadges, selectedFrames],
   () => {
     if (suppressEmit) {
       suppressEmit = false
@@ -521,8 +580,79 @@ export const totalCompanionMinutes = computed(() =>
   Object.values(companionRecords.value).reduce((sum, rec) => sum + Math.floor(rec.minutes || 0), 0),
 )
 
+export function getMilestoneBackgroundInfo(bgId: string): { unlocked: boolean; achievementName: string; hint: string } | null {
+  const { achievements } = useAchievements()
+  const match = achievements.value.find(a => a.unlockBackgroundId === bgId)
+  if (!match) return null
+  return {
+    unlocked: match.unlockedAt !== null,
+    achievementName: match.name,
+    hint: match.description,
+  }
+}
+
 export function isBackgroundUnlockedFor(animalId: string, bgId: string): boolean {
-  return bgId === animalId || unlockedBackgrounds.value.includes(bgId)
+  if (bgId === animalId || unlockedBackgrounds.value.includes(bgId)) return true
+  const { milestoneUnlockedBackgroundIds } = useAchievements()
+  return milestoneUnlockedBackgroundIds.value.includes(bgId)
+}
+
+export function isFrameUnlocked(frameId: CompanionFrameId): boolean {
+  if (frameId === 'classic') return true
+  const { unlockedFrameIds } = useAchievements()
+  return unlockedFrameIds.value.includes(frameId)
+}
+
+export function effectiveFrameId(animalId: string): CompanionFrameId {
+  const chosen = selectedFrames.value[animalId]
+  if (chosen && isFrameUnlocked(chosen)) return chosen
+  return 'classic'
+}
+
+export function effectiveFrameSpec(animalId: string): CompanionFrameSpec {
+  const id = effectiveFrameId(animalId)
+  return COMPANION_FRAMES.find(f => f.id === id) ?? COMPANION_FRAMES[0]
+}
+
+export function equipFrame(animalId: string, frameId: CompanionFrameId): boolean {
+  if (!companionAnimals.some(a => a.id === animalId)) return false
+  if (!isFrameUnlocked(frameId)) return false
+  const next = { ...selectedFrames.value }
+  if (frameId === 'classic') {
+    delete next[animalId]
+  } else {
+    next[animalId] = frameId
+  }
+  selectedFrames.value = next
+  return true
+}
+
+export function pinnedBadgeId(animalId: string): string | null {
+  const chosen = pinnedBadges.value[animalId]
+  if (!chosen) return null
+  const { unlockedAchievementIds } = useAchievements()
+  return unlockedAchievementIds.value.has(chosen) ? chosen : null
+}
+
+export function pinnedBadgeUrl(animal: CompanionAnimal): string {
+  const id = pinnedBadgeId(animal.id)
+  if (!id) return ''
+  return animal.badges[id] ?? ''
+}
+
+export function pinCompanionBadge(animalId: string, achievementId: string | null): boolean {
+  if (!companionAnimals.some(a => a.id === animalId)) return false
+  const next = { ...pinnedBadges.value }
+  if (!achievementId) {
+    delete next[animalId]
+    pinnedBadges.value = next
+    return true
+  }
+  const { unlockedAchievementIds } = useAchievements()
+  if (!unlockedAchievementIds.value.has(achievementId)) return false
+  next[animalId] = achievementId
+  pinnedBadges.value = next
+  return true
 }
 
 export function effectiveBackgroundId(animalId: string): string {
@@ -619,6 +749,12 @@ export function applyExternalCompanionState(payload: Partial<CompanionSyncPayloa
   if (payload.selectedBackgrounds !== undefined) {
     selectedBackgrounds.value = normalizeSelectedBackgrounds(payload.selectedBackgrounds)
   }
+  if (payload.pinnedBadges !== undefined) {
+    pinnedBadges.value = normalizePinnedBadges(payload.pinnedBadges)
+  }
+  if (payload.selectedFrames !== undefined) {
+    selectedFrames.value = normalizeSelectedFrames(payload.selectedFrames)
+  }
   loaded.value = true
 }
 
@@ -641,8 +777,10 @@ export const selectedBadges = computed<Record<string, string>>(
 export function useCompanion() {
   if (!loaded.value) loadingPromise ??= loadFromDisk()
   const { allTimeStats } = useDailyStats()
+  const { achievementStarlightBonus } = useAchievements()
   const totalFocusPoints = computed(() =>
-    Math.max(Math.floor(allTimeStats.value.focusMinutes || 0), totalCompanionMinutes.value),
+    Math.max(Math.floor(allTimeStats.value.focusMinutes || 0), totalCompanionMinutes.value)
+      + achievementStarlightBonus.value,
   )
   const availableFocusPoints = computed(() =>
     Math.max(0, totalFocusPoints.value - spentBackgroundPoints.value),
@@ -650,6 +788,7 @@ export function useCompanion() {
   return {
     animals: companionAnimals,
     backgrounds: companionBackgrounds,
+    frames: COMPANION_FRAMES,
     actions: approvedCompanionActions,
     selectedId: readonly(selectedId),
     selectedCompanion,
@@ -658,7 +797,10 @@ export function useCompanion() {
     records: readonly(companionRecords),
     unlockedBackgrounds: readonly(unlockedBackgrounds),
     selectedBackgrounds: readonly(selectedBackgrounds),
+    pinnedBadges: readonly(pinnedBadges),
+    selectedFrames: readonly(selectedFrames),
     spentBackgroundPoints: readonly(spentBackgroundPoints),
+    achievementStarlightBonus,
     totalFocusPoints,
     availableFocusPoints,
     statsSection,
@@ -670,6 +812,7 @@ export function useCompanion() {
     collectCompanionPicture,
     setCompanionNickname,
     companionDisplayName,
+    getMilestoneBackgroundInfo,
     isBackgroundUnlockedFor,
     effectiveBackgroundId,
     effectiveBackgroundItem,
@@ -678,6 +821,13 @@ export function useCompanion() {
     equipBackground,
     resetBackground,
     redeemBackground,
+    isFrameUnlocked,
+    effectiveFrameId,
+    effectiveFrameSpec,
+    equipFrame,
+    pinnedBadgeId,
+    pinnedBadgeUrl,
+    pinCompanionBadge,
     triggerCompanionReaction,
     installCompanionReactionListener,
     applyExternalCompanionState,

@@ -739,10 +739,10 @@ onUnmounted(() => {
         <input
           type="range"
           class="opacity-slider"
-          min="0.4"
+          min="0.2"
           max="1"
           step="0.01"
-          :style="{ '--slider-pct': `${Math.round(((settings.islandOpacity - 0.4) / 0.6) * 100)}%` }"
+          :style="{ '--slider-pct': `${Math.round(((Math.max(0.2, settings.islandOpacity) - 0.2) / 0.8) * 100)}%` }"
           v-model.number="settings.islandOpacity"
         />
         <span class="opacity-value"><StatNumber :value="Math.round(settings.islandOpacity * 100)" unit="%" :size="16" inline /></span>
@@ -752,15 +752,15 @@ onUnmounted(() => {
         <input
           type="range"
           class="opacity-slider"
-          min="0.4"
+          min="0.2"
           max="1"
           step="0.01"
-          :style="{ '--slider-pct': `${Math.round(((settings.panelOpacity - 0.4) / 0.6) * 100)}%` }"
+          :style="{ '--slider-pct': `${Math.round(((Math.max(0.2, settings.panelOpacity) - 0.2) / 0.8) * 100)}%` }"
           v-model.number="settings.panelOpacity"
         />
         <span class="opacity-value"><StatNumber :value="Math.round(settings.panelOpacity * 100)" unit="%" :size="16" inline /></span>
       </div>
-      <div class="opacity-hint">40% = 微透玻璃，100% = 完全实心</div>
+      <div class="opacity-hint">20% = 极透轻玻璃，100% = 完全实心不透底</div>
       <div class="slider-row">
         <label class="slider-label">大小</label>
         <input

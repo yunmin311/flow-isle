@@ -3,8 +3,10 @@ import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import CompanionScene from '../components/CompanionScene.vue'
 import StatNumber from '../components/StatNumber.vue'
 import { triggerPixelBurstFromEvent } from '../utils/pixelSpark'
+import { useAchievements, type Achievement } from '../composables/useAchievements'
 import {
   ALBUM_MINUTES,
+  COMPANION_FRAMES,
   approvedCompanionActions,
   collectCompanionPicture,
   companionAnimals,
@@ -16,9 +18,17 @@ import {
   effectiveBackgroundItem,
   effectiveBackgroundName,
   effectiveBackgroundUrl,
+  effectiveFrameId,
+  effectiveFrameSpec,
   equipBackground,
+  equipFrame,
   getCompanionStage,
+  getMilestoneBackgroundInfo,
   isBackgroundUnlockedFor,
+  isFrameUnlocked,
+  pinCompanionBadge,
+  pinnedBadgeId,
+  pinnedBadgeUrl,
   redeemBackground,
   resetBackground,
   selectCompanion,
@@ -28,9 +38,16 @@ import {
   type CompanionAnimal,
   type CompanionBackgroundCategory,
   type CompanionBackgroundItem,
+  type CompanionFrameSpec,
 } from '../composables/useCompanion'
 
-const { availableFocusPoints } = useCompanion()
+const { availableFocusPoints, achievementStarlightBonus } = useCompanion()
+const {
+  achievements,
+  unlockedCount: milestoneUnlockedCount,
+  totalCount: milestoneTotalCount,
+  unlockedMilestoneWhispers,
+} = useAchievements()
 
 const companionExpanded = ref(false)
 const showScene = ref(true)
@@ -64,6 +81,60 @@ const currentBgItem = computed(() => effectiveBackgroundItem(activeId.value))
 const currentBgId = computed(() => effectiveBackgroundId(activeId.value))
 const currentBgName = computed(() => effectiveBackgroundName(activeId.value))
 const hasCustomBg = computed(() => currentBgId.value !== activeId.value)
+const currentFrameId = computed(() => effectiveFrameId(activeId.value))
+const currentPinnedBadgeId = computed(() => pinnedBadgeId(activeId.value))
+const currentPinnedBadgeUrl = computed(() => pinnedBadgeUrl(selectedCompanion.value))
+const currentPinnedAchievement = computed<Achievement | null>(() => {
+  const id = currentPinnedBadgeId.value
+  if (!id) return null
+  return achievements.value.find(a => a.id === id) ?? null
+})
+
+function showWhisper(text: string, duration = 2600) {
+  petWhisper.value = text
+  if (petWhisperTimer !== null) window.clearTimeout(petWhisperTimer)
+  petWhisperTimer = window.setTimeout(() => {
+    petWhisper.value = null
+  }, duration)
+}
+
+function handleSelectFrame(frame: CompanionFrameSpec, event: MouseEvent) {
+  if (!isFrameUnlocked(frame.id)) {
+    showWhisper(frame.unlockHint, 2800)
+    return
+  }
+  equipFrame(activeId.value, frame.id)
+  showScene.value = true
+  triggerPixelBurstFromEvent(event, frame.id === 'classic' ? 'accent' : 'gold', frame.id === 'classic' ? 5 : 9)
+  showWhisper(frame.id === 'classic' ? '已恢复素净纪念相框' : `✦ 换上了「${frame.name}」装裱`)
+}
+
+function handleToggleBadgePin(ach: Achievement, event: MouseEvent) {
+  if (ach.unlockedAt === null) {
+    const remain = Math.max(1, ach.target - ach.progress)
+    const unit = ach.id.startsWith('star-') ? '个番茄' : ach.id.startsWith('streak-') ? '天连续专注' : '次达成'
+    showWhisper(`还差 ${remain} ${unit}即可解锁「${ach.name}」`, 2800)
+    return
+  }
+  const isAlreadyPinned = currentPinnedBadgeId.value === ach.id
+  if (isAlreadyPinned) {
+    pinCompanionBadge(activeId.value, null)
+    triggerPixelBurstFromEvent(event, 'accent', 5)
+    showWhisper(`已取下「${ach.name}」印记`)
+    return
+  }
+  if (pinCompanionBadge(activeId.value, ach.id)) {
+    showScene.value = true
+    triggerPixelBurstFromEvent(event, 'gold', 11)
+    showWhisper(`✦ 为 ${displayName.value} 戴上「${ach.name}」印记！`, 2800)
+  }
+}
+
+function viewedPinnedBadgeName(animal: CompanionAnimal): string {
+  const id = pinnedBadgeId(animal.id)
+  if (!id) return ''
+  return achievements.value.find(a => a.id === id)?.name ?? ''
+}
 
 async function openBgDialog(initialCategory?: 'all' | CompanionBackgroundCategory) {
   if (initialCategory) bgCategory.value = initialCategory
@@ -250,8 +321,14 @@ function petCompanion(event?: MouseEvent) {
     // 深夜守夜彩蛋
     petWhisper.value = '✦ 夜深了，星光和我都陪着你，别忘了早点休息'
     triggerPixelBurstFromEvent(event, 'gold', 9)
+  } else if (currentPinnedAchievement.value && petCount % 4 === 0) {
+    // 佩戴里程碑印记专属回应
+    petWhisper.value = currentPinnedAchievement.value.whisperBonus
+      || `✦ 戴着「${currentPinnedAchievement.value.name}」印记，今天也要发光！`
+    triggerPixelBurstFromEvent(event, 'gold', 9)
   } else {
-    const pool = FAMILY_WHISPERS[fam]
+    const milestonePool = unlockedMilestoneWhispers.value
+    const pool = milestonePool.length > 0 ? [...FAMILY_WHISPERS[fam], ...milestonePool] : FAMILY_WHISPERS[fam]
     petWhisper.value = pool[petCount % pool.length]
     triggerPixelBurstFromEvent(event, 'gold', 7)
   }
@@ -355,6 +432,8 @@ async function collect(event?: MouseEvent) {
               :hopping="petHopping"
               :effect="currentBgItem.effect"
               :stage-tier="stage.tier"
+              :badge-url="currentPinnedBadgeUrl"
+              :frame-style="currentFrameId"
               :mode="showScene ? 'scene' : 'detail'"
               :size="216"
             />
@@ -377,6 +456,26 @@ async function collect(event?: MouseEvent) {
           >
             {{ currentBgItem.premium ? '✦ ' : '' }}更换背景 · {{ currentBgName }}
           </button>
+        </div>
+        <div class="frame-strip" role="group" aria-label="纪念相框装裱">
+          <span class="frame-strip-label">相框</span>
+          <div class="frame-pills">
+            <button
+              v-for="frame in COMPANION_FRAMES"
+              :key="frame.id"
+              type="button"
+              class="frame-pill"
+              :class="{
+                active: currentFrameId === frame.id,
+                locked: !isFrameUnlocked(frame.id),
+              }"
+              :title="isFrameUnlocked(frame.id) ? `切换「${frame.name}」` : frame.unlockHint"
+              @click="handleSelectFrame(frame, $event)"
+            >
+              <span v-if="!isFrameUnlocked(frame.id)" class="frame-lock-dot" aria-hidden="true" />
+              <span>{{ frame.name.replace('框', '') }}</span>
+            </button>
+          </div>
         </div>
       </div>
 
@@ -492,12 +591,21 @@ async function collect(event?: MouseEvent) {
             >
               <div class="bg-thumb-wrap">
                 <img :src="bg.url" :alt="bg.name" width="72" height="72" class="bg-thumb-img" />
-                <span v-if="isBackgroundUnlockedFor(activeId, bg.id)" class="bg-tag owned">✦ 动态</span>
+                <span v-if="getMilestoneBackgroundInfo(bg.id)?.unlocked" class="bg-tag milestone">✦ 里程碑赠</span>
+                <span v-else-if="isBackgroundUnlockedFor(activeId, bg.id)" class="bg-tag owned">✦ 动态</span>
                 <span v-else class="bg-tag cost">✦ {{ bg.cost }}</span>
               </div>
               <span class="option-name bg-option-name">{{ bg.name }}</span>
               <span class="option-mins">
-                {{ currentBgId === bg.id ? '正在使用' : isBackgroundUnlockedFor(activeId, bg.id) ? `${bg.effectLabel} · 点击换上` : `${bg.effectLabel} · 需 ${bg.cost} 星光` }}
+                {{
+                  currentBgId === bg.id
+                    ? '正在使用'
+                    : isBackgroundUnlockedFor(activeId, bg.id)
+                      ? `${bg.effectLabel} · 点击换上`
+                      : getMilestoneBackgroundInfo(bg.id)
+                        ? `${bg.effectLabel} · ${getMilestoneBackgroundInfo(bg.id)?.hint}或 ${bg.cost} ✦`
+                        : `${bg.effectLabel} · 需 ${bg.cost} 星光`
+                }}
               </span>
               <span class="companion-check" aria-hidden="true">{{ currentBgId === bg.id ? '✓' : '' }}</span>
             </button>
@@ -535,7 +643,8 @@ async function collect(event?: MouseEvent) {
           <button class="quiet-button chooser-close" @click="closeBgDialog">完成</button>
         </div>
         <p class="choice-note">
-          每专注 1 分钟获得 1 星光 · 伙伴自带默认背景，兑换后可给任意伙伴搭配
+          每专注 1 分钟获 1 星光 · 解锁里程碑额外赠星光与限定动态背景
+          <template v-if="achievementStarlightBonus > 0">（已领里程碑 +{{ achievementStarlightBonus }} ✦）</template>
         </p>
         <div
           class="family-filters"
@@ -571,6 +680,7 @@ async function collect(event?: MouseEvent) {
               <div class="bg-thumb-wrap">
                 <img :src="bg.url" :alt="bg.name" width="72" height="72" class="bg-thumb-img" />
                 <span v-if="bg.id === activeId" class="bg-tag default">默认</span>
+                <span v-else-if="getMilestoneBackgroundInfo(bg.id)?.unlocked" class="bg-tag milestone">✦ 里程碑赠</span>
                 <span v-else-if="isBackgroundUnlockedFor(activeId, bg.id)" class="bg-tag owned">{{ bg.premium ? '✦ 动态' : '已拥有' }}</span>
                 <span v-else class="bg-tag cost">✦ {{ bg.cost }}</span>
               </div>
@@ -583,7 +693,9 @@ async function collect(event?: MouseEvent) {
                       ? (bg.effectLabel ? `${bg.effectLabel} · 替换` : '点击替换')
                       : availableFocusPoints >= bg.cost
                         ? (bg.effectLabel ? `${bg.effectLabel} · 兑换` : '点击兑换')
-                        : `${bg.effectLabel ? bg.effectLabel + ' · ' : ''}需 ${bg.cost} 分`
+                        : getMilestoneBackgroundInfo(bg.id)
+                          ? `${getMilestoneBackgroundInfo(bg.id)?.hint}赠 / ${bg.cost} ✦`
+                          : `${bg.effectLabel ? bg.effectLabel + ' · ' : ''}需 ${bg.cost} 分`
                 }}
               </span>
               <span class="companion-check" aria-hidden="true">{{ currentBgId === bg.id ? '✓' : '' }}</span>
@@ -606,6 +718,59 @@ async function collect(event?: MouseEvent) {
       </template>
     </dialog>
 
+    <section class="milestone-vault" aria-label="伙伴里程碑印记">
+      <div class="album-heading milestone-heading">
+        <div class="milestone-title-group">
+          <h3>里程碑印记</h3>
+          <span class="milestone-count">{{ milestoneUnlockedCount }} / {{ milestoneTotalCount }}</span>
+        </div>
+        <span class="milestone-starlight-pill" title="解锁里程碑自动赠送星光，可直接用于兑换伙伴动态场景背景">
+          {{ achievementStarlightBonus > 0 ? `✦ 已领 +${achievementStarlightBonus} 星光` : `✦ 可用 ${availableFocusPoints} 星光` }}
+        </span>
+      </div>
+      <p class="milestone-sub">
+        解锁里程碑即自动赠送星光、限定动态场景、纪念相框与专属台词；已达成的印记可佩戴到「{{ displayName }}」场景中。
+      </p>
+      <div class="milestone-grid">
+        <button
+          v-for="ach in achievements"
+          :key="ach.id"
+          type="button"
+          class="milestone-card"
+          :class="{
+            unlocked: ach.unlockedAt !== null,
+            pinned: currentPinnedBadgeId === ach.id,
+          }"
+          :title="`${ach.name}：${ach.description}（${ach.rewardLabel}）`"
+          @click="handleToggleBadgePin(ach, $event)"
+        >
+          <span class="milestone-sprite-well">
+            <img
+              v-if="selectedCompanion.badges[ach.id]"
+              :src="selectedCompanion.badges[ach.id]"
+              :alt="ach.name"
+              width="30"
+              height="30"
+              class="milestone-badge-img"
+            />
+            <span v-else class="milestone-badge-fallback">{{ ach.icon }}</span>
+          </span>
+          <span class="milestone-meta">
+            <span class="milestone-top-row">
+              <strong class="milestone-name">{{ ach.name }}</strong>
+              <span v-if="currentPinnedBadgeId === ach.id" class="milestone-state pinned">佩戴中 ✓</span>
+              <span v-else-if="ach.unlockedAt !== null" class="milestone-state unlocked">点击佩戴</span>
+              <span v-else class="milestone-state locked">{{ ach.progress }}/{{ ach.target }}</span>
+            </span>
+            <span class="milestone-reward">{{ ach.rewardLabel }}</span>
+            <span v-if="ach.unlockedAt === null" class="milestone-bar" aria-hidden="true">
+              <span :style="{ width: `${Math.min(100, Math.round((ach.progress / ach.target) * 100))}%` }" />
+            </span>
+          </span>
+        </button>
+      </div>
+    </section>
+
     <section class="saved-album" aria-label="已收藏的纪念画">
       <div class="album-heading">
         <h3>我的相册</h3>
@@ -625,13 +790,15 @@ async function collect(event?: MouseEvent) {
               :background-url="effectiveBackgroundUrl(animal)"
               :portrait-url="animal.portraitUrl"
               :placement="animal.placement"
+              :badge-url="pinnedBadgeUrl(animal)"
+              :frame-style="effectiveFrameId(animal.id)"
               mode="scene"
               :size="144"
             />
             <span aria-hidden="true">放大查看 ↗</span>
           </button>
           <div class="album-entry-copy">
-            <h3>{{ animal.name }}</h3>
+            <h3>{{ companionDisplayName(animal) }}</h3>
             <p>{{ dateLabel(companionRecord(animal.id).collectedAt) }} 收藏</p>
             <span v-if="activeId === animal.id" class="album-current">正在陪伴</span>
             <button v-else class="quiet-button" @click="selectCompanion(animal.id)">换它陪伴</button>
@@ -651,25 +818,34 @@ async function collect(event?: MouseEvent) {
       <div v-if="viewed" class="picture-sheet">
         <button class="viewer-close quiet-button" aria-label="关闭纪念画" @click="closeViewer">✕</button>
         <CompanionScene
-          :name="viewed.name"
+          :name="companionDisplayName(viewed)"
           :background-url="effectiveBackgroundUrl(viewed)"
           :portrait-url="viewed.portraitUrl"
           :placement="viewed.placement"
           :effect="effectiveBackgroundItem(viewed.id).effect"
+          :badge-url="pinnedBadgeUrl(viewed)"
+          :frame-style="effectiveFrameId(viewed.id)"
           mode="scene"
           :size="216"
         />
-        <h3 id="picture-title">{{ viewed.name }}</h3>
+        <h3 id="picture-title">{{ companionDisplayName(viewed) }}</h3>
         <p>{{ dateLabel(companionRecord(viewed.id).collectedAt) }} · 共相伴 {{ Math.floor(companionRecord(viewed.id).minutes) }} 分钟</p>
+        <p v-if="effectiveFrameId(viewed.id) !== 'classic' || viewedPinnedBadgeName(viewed)" class="viewer-crest-note">
+          <template v-if="effectiveFrameId(viewed.id) !== 'classic'">{{ effectiveFrameSpec(viewed.id).name }}</template>
+          <template v-if="effectiveFrameId(viewed.id) !== 'classic' && viewedPinnedBadgeName(viewed)"> · </template>
+          <template v-if="viewedPinnedBadgeName(viewed)">印记「{{ viewedPinnedBadgeName(viewed) }}」</template>
+        </p>
       </div>
     </dialog>
 
     <details class="album-rules">
-      <summary>纪念画怎样收藏？</summary>
+      <summary>纪念画与里程碑怎样联动？</summary>
       <p>
         选择一位伙伴，完成的专注时间只记给开始时的伙伴。累计 120 分钟（2 小时）后，可以收藏它的场景纪念画；中断不清零，切换也不会丢失。动物在任何阶段都始终完整陪伴，不会残缺呈现。
       </p>
-      <p>个人成就随专注次数与连续天数单独记录，切换伙伴也会完整保留。</p>
+      <p>
+        每次达成里程碑都会自动获赠伙伴星光、解锁纪念相框（星芒/琉璃/金辉）或限定动态场景，并可将专属像素印记佩戴到任意伙伴的场景中，切换伙伴也会完整保留进度。
+      </p>
     </details>
 
     <details class="approved-actions">
@@ -947,6 +1123,272 @@ button:focus-visible, summary:focus-visible {
   display: flex;
   align-items: center;
   gap: 8px;
+}
+
+.frame-strip {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  width: 100%;
+  padding-top: 2px;
+}
+
+.frame-strip-label {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--v2-muted);
+  flex-shrink: 0;
+}
+
+.frame-pills {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px;
+  border-radius: 8px;
+  background: var(--ui-well);
+  border: 1px solid var(--v2-line-soft);
+}
+
+.frame-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2.5px 8px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--v2-secondary);
+  font-size: 10.5px;
+  font-weight: 500;
+  line-height: 1.35;
+}
+
+.frame-pill:hover {
+  color: var(--v2-ink);
+  background: var(--ui-hover);
+}
+
+.frame-pill.active {
+  background: var(--v2-accent-soft);
+  border-color: color-mix(in srgb, var(--v2-accent) 34%, transparent);
+  color: var(--v2-accent);
+  font-weight: 650;
+}
+
+.frame-pill.locked {
+  opacity: 0.56;
+}
+
+.frame-lock-dot {
+  width: 4px;
+  height: 4px;
+  border-radius: 1px;
+  background: currentColor;
+  opacity: 0.72;
+}
+
+/* ===== 伙伴里程碑印记闭环区 ===== */
+.milestone-vault {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 13px;
+  border-radius: 15px;
+  border: 1px solid var(--v2-line);
+  background: var(--v2-surface);
+  box-shadow: inset 0 1px 0 var(--v2-specular), 0 4px 12px var(--v2-shadow);
+}
+
+.milestone-heading {
+  margin-bottom: 0;
+  align-items: center;
+}
+
+.milestone-title-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.milestone-count {
+  font-size: 11px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  color: var(--v2-muted);
+}
+
+.milestone-starlight-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  color: var(--v2-accent);
+  background: var(--v2-accent-soft);
+  border: 1px solid color-mix(in srgb, var(--v2-accent) 26%, transparent);
+}
+
+.milestone-sub {
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--v2-muted);
+}
+
+.milestone-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+}
+
+.milestone-card {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 8px;
+  border-radius: 10px;
+  border: 1px solid var(--v2-line-soft);
+  background: var(--ui-well);
+  color: var(--v2-ink);
+  text-align: left;
+  min-width: 0;
+  transition: border-color 140ms ease, background-color 140ms ease, transform 120ms ease;
+}
+
+.milestone-card:hover {
+  border-color: color-mix(in srgb, var(--v2-accent) 32%, var(--v2-line));
+  background: var(--ui-hover);
+}
+
+.milestone-card:active {
+  transform: translate3d(0, 1px, 0);
+}
+
+.milestone-card.unlocked {
+  background: var(--v2-surface);
+  border-color: color-mix(in srgb, var(--v2-accent) 24%, var(--v2-line));
+}
+
+.milestone-card.pinned {
+  border-color: var(--v2-accent);
+  background: color-mix(in srgb, var(--v2-accent) 11%, var(--v2-surface));
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--v2-accent) 22%, transparent);
+}
+
+.milestone-sprite-well {
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+  background-color: var(--v2-surface);
+  background-image: var(--pixel-dot-grid);
+  border: 1px solid var(--v2-line-soft);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.milestone-badge-img {
+  display: block;
+  width: 30px;
+  height: 30px;
+  image-rendering: pixelated;
+  filter: grayscale(0.88) opacity(0.45);
+  transition: filter 180ms ease;
+}
+
+.milestone-card.unlocked .milestone-badge-img {
+  filter: none;
+}
+
+.milestone-badge-fallback {
+  font-size: 13px;
+  color: var(--v2-muted);
+}
+
+.milestone-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+}
+
+.milestone-top-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+
+.milestone-name {
+  font-size: 11.5px;
+  font-weight: 650;
+  color: var(--v2-ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.milestone-card:not(.unlocked) .milestone-name {
+  color: var(--v2-secondary);
+}
+
+.milestone-state {
+  font-size: 9.5px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+
+.milestone-state.locked {
+  color: var(--v2-muted);
+}
+
+.milestone-state.unlocked {
+  color: var(--v2-accent);
+}
+
+.milestone-state.pinned {
+  color: var(--v2-accent);
+  padding: 0 4px;
+  border-radius: 4px;
+  background: var(--v2-accent-soft);
+}
+
+.milestone-reward {
+  font-size: 9.5px;
+  line-height: 1.35;
+  color: var(--v2-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.milestone-bar {
+  display: block;
+  width: 100%;
+  height: 3px;
+  margin-top: 2px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--v2-line) 70%, transparent);
+  overflow: hidden;
+}
+
+.milestone-bar > span {
+  display: block;
+  height: 100%;
+  background: var(--v2-accent);
+  opacity: 0.78;
+}
+
+.viewer-crest-note {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--v2-accent);
 }
 
 .collection-copy {
@@ -1453,6 +1895,12 @@ button:focus-visible, summary:focus-visible {
   border: 1px solid color-mix(in srgb, #fde68a 35%, transparent);
 }
 
+.bg-tag.milestone {
+  background: color-mix(in srgb, var(--v2-accent) 88%, #1c1917);
+  color: var(--v2-on-accent);
+  border: 1px solid color-mix(in srgb, var(--v2-accent) 45%, transparent);
+}
+
 .bg-option-name {
   min-height: 20px;
 }
@@ -1556,7 +2004,8 @@ button:focus-visible, summary:focus-visible {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .album-grid {
+  .album-grid,
+  .milestone-grid {
     grid-template-columns: minmax(0, 1fr);
   }
 }

@@ -336,33 +336,44 @@ function applyThemeToDOM() {
   root.dataset.panelGlass = glass
   root.style.setProperty('--island-scale', String(settings.value.islandScale))
 
-  // 整体矿石玻璃基底：严格尊重每套主题的低眩光雾底色相，不再强行漂白或罩有色塑料膜
+  // 整体矿石玻璃基底：拉宽 20% ~ 100% 动态范围，100% 时三档均达到真正完全实心（alpha = 1.000）
   const computed = getComputedStyle(root)
   const shell = hexToRgb(computed.getPropertyValue('--v2-shell'))
-  const panelOpacity = Math.min(1, Math.max(0.4, settings.value.panelOpacity))
-  const opacityProgress = (panelOpacity - 0.4) / 0.6
-  const islandProgress = (Math.min(1, Math.max(0.4, settings.value.islandOpacity)) - 0.4) / 0.6
+  const panelOpacity = Math.min(1, Math.max(0.2, settings.value.panelOpacity))
+  const islandOpacity = Math.min(1, Math.max(0.2, settings.value.islandOpacity))
+  const opacityProgress = (panelOpacity - 0.2) / 0.8
+  const islandProgress = (islandOpacity - 0.2) / 0.8
   const dark = resolvedColorMode === 'dark'
 
-  // 三档玻璃明显拉开层次：琉璃最通透、凝霜平衡柔雾、哑光近实心素瓷/矿石
+  // 三档玻璃在低/中不透明度保持清晰层次，拉满 100% 时一律严格实心（1.000）
   const panelAlpha = glass === 'bright'
-    ? 0.64 + 0.25 * Math.pow(opacityProgress, 0.85)
+    ? 0.24 + 0.76 * Math.pow(opacityProgress, 1.12)
     : glass === 'frost'
-      ? 0.78 + 0.17 * Math.pow(opacityProgress, 0.82)
-      : 0.94 + 0.06 * Math.pow(opacityProgress, 0.85)
+      ? 0.34 + 0.66 * opacityProgress
+      : 0.48 + 0.52 * Math.pow(opacityProgress, 0.85)
 
   const islandAlpha = glass === 'bright'
-    ? 0.72 + 0.22 * islandProgress
+    ? 0.26 + 0.74 * Math.pow(islandProgress, 1.1)
     : glass === 'frost'
-      ? 0.82 + 0.16 * islandProgress
-      : 0.92 + 0.08 * islandProgress
+      ? 0.36 + 0.64 * islandProgress
+      : 0.50 + 0.50 * Math.pow(islandProgress, 0.85)
 
-  // 仅在 bright 模式给极微弱的光学通透提亮（绝不过曝发白）
-  const panelColor = glass === 'bright'
+  const surfaceAlpha = glass === 'bright'
+    ? 0.52 + 0.48 * opacityProgress
+    : glass === 'frost'
+      ? 0.64 + 0.36 * opacityProgress
+      : 0.78 + 0.22 * opacityProgress
+
+  // 仅在 bright 模式且非完全实心时给极微弱的光学通透提亮
+  const panelColor = glass === 'bright' && panelOpacity < 0.995
     ? shell.map(channel => Math.min(255, Math.round(channel + (dark ? 6 : (255 - channel) * 0.08))))
     : shell
-  root.style.setProperty('--panel-shell-bg', `rgba(${panelColor.join(', ')}, ${panelAlpha.toFixed(3)})`)
-  root.style.setProperty('--island-shell-bg', `rgba(${panelColor.join(', ')}, ${islandAlpha.toFixed(3)})`)
+  const islandColor = glass === 'bright' && islandOpacity < 0.995
+    ? shell.map(channel => Math.min(255, Math.round(channel + (dark ? 6 : (255 - channel) * 0.08))))
+    : shell
+  root.style.setProperty('--panel-shell-bg', panelAlpha >= 0.999 ? `rgb(${panelColor.join(', ')})` : `rgba(${panelColor.join(', ')}, ${panelAlpha.toFixed(3)})`)
+  root.style.setProperty('--island-shell-bg', islandAlpha >= 0.999 ? `rgb(${islandColor.join(', ')})` : `rgba(${islandColor.join(', ')}, ${islandAlpha.toFixed(3)})`)
+  root.style.setProperty('--surface-alpha', surfaceAlpha >= 0.999 ? '1' : surfaceAlpha.toFixed(3))
 }
 
 async function load() {

@@ -63,11 +63,11 @@ for (const file of files) {
 }
 
 const settings = readFileSync(join(root, 'src/composables/useSettings.ts'), 'utf8')
-if (!/Math\.max\(0\.4,\s*settings\.value\.panelOpacity\)/.test(settings)) {
-  errors.push('useSettings.ts: panel opacity clamp must be 0.4–1')
+if (!/Math\.max\(0\.2,\s*settings\.value\.panelOpacity\)/.test(settings)) {
+  errors.push('useSettings.ts: panel opacity clamp must be 0.2–1')
 }
-if (!/Math\.max\(0\.4,\s*settings\.value\.islandOpacity\)/.test(settings)) {
-  errors.push('useSettings.ts: island opacity clamp must be 0.4–1')
+if (!/Math\.max\(0\.2,\s*settings\.value\.islandOpacity\)/.test(settings)) {
+  errors.push('useSettings.ts: island opacity clamp must be 0.2–1')
 }
 
 const timer = readFileSync(join(root, 'src/composables/useTimer.ts'), 'utf8')
