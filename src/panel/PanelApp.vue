@@ -1237,9 +1237,9 @@ async function closeWindow() {
 .nav-pixel-slider::after {
   content: '';
   position: absolute;
-  bottom: 2px;
+  bottom: 1.5px;
   left: 50%;
-  width: 14px;
+  width: 10px;
   height: 2px;
   border-radius: 1px;
   background: var(--v2-accent);
@@ -1304,8 +1304,8 @@ async function closeWindow() {
 
 .nav-icon {
   position: relative;
-  width: 16px;
-  height: 16px;
+  width: 13.5px;
+  height: 13.5px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1315,31 +1315,31 @@ async function closeWindow() {
 .nav-badge {
   position: absolute;
   top: -5px;
-  right: -8px;
-  min-width: 14px;
-  height: 14px;
+  right: -7px;
+  min-width: 13px;
+  height: 13px;
   padding: 0 3px;
-  border-radius: 5px;
+  border-radius: 4px;
   background: var(--v2-accent);
   color: var(--v2-on-accent);
-  font-size: 9px;
+  font-size: 8.5px;
   font-weight: 700;
-  line-height: 14px;
+  line-height: 13px;
   text-align: center;
   font-variant-numeric: tabular-nums;
   box-shadow: 0 1px 3px var(--v2-shadow);
 }
 
 .nav-icon svg {
-  width: 16px;
-  height: 16px;
+  width: 13.5px;
+  height: 13.5px;
   display: block;
 }
 
 .nav-label {
   line-height: 1;
   white-space: nowrap;
-  font-size: 12.5px;
+  font-size: 11px;
   letter-spacing: 0.01em;
 }
 

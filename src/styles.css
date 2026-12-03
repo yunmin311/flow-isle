@@ -165,12 +165,12 @@ textarea:focus-visible,
   color: var(--v2-on-accent);
 }
 
-/* ===== 底栏：4 格精简平面轻底栏，不覆盖正文 ===== */
+/* ===== 底栏：4 格紧凑轻底栏，不覆盖正文 ===== */
 #app .panel-root .panel-nav {
-  flex: 0 0 48px;
-  height: 48px;
+  flex: 0 0 40px;
+  height: 40px;
   margin: 0;
-  padding: 5px 10px 7px;
+  padding: 4px 10px 5px;
   gap: 0;
   background: transparent;
   border: 0;
@@ -182,12 +182,12 @@ textarea:focus-visible,
 #app .panel-root .nav-btn {
   min-width: 0;
   flex-direction: row;
-  gap: 6px;
-  min-height: 34px;
-  padding: 5px 6px;
-  border-radius: 9px;
+  gap: 5px;
+  min-height: 28px;
+  padding: 3px 4px;
+  border-radius: 7px;
   color: var(--v2-muted);
-  font-size: 12px;
+  font-size: 11px;
 }
 
 #app .panel-root .nav-btn:hover {
@@ -201,40 +201,40 @@ textarea:focus-visible,
 }
 
 #app .panel-root .nav-icon {
-  width: 16px;
-  height: 16px;
+  width: 13.5px;
+  height: 13.5px;
 }
 
 #app .panel-root .nav-label {
-  font-size: 12px;
+  font-size: 11px;
   line-height: 1;
 }
 
 @media (max-width: 389px) {
   #app .panel-root .panel-nav {
-    flex: 0 0 46px;
-    height: 46px;
+    flex: 0 0 38px;
+    height: 38px;
     margin: 0;
-    padding: 4px 10px;
-    gap: 4px;
+    padding: 3px 8px;
+    gap: 3px;
   }
 
   #app .panel-root .nav-btn {
-    height: 34px;
-    min-height: 34px;
+    height: 28px;
+    min-height: 28px;
     flex-direction: column;
-    gap: 3px;
+    gap: 2px;
     padding: 2px 1px;
   }
 
   #app .panel-root .nav-icon {
-    width: 14px;
-    height: 14px;
+    width: 12.5px;
+    height: 12.5px;
   }
 
   #app .panel-root .nav-label {
-    font-size: 11px;
-    line-height: 13px;
+    font-size: 10px;
+    line-height: 11px;
   }
 }
 
