@@ -14,6 +14,7 @@ const islandHover = ref(false)
 const peekHover = ref(false)
 const dragNear = ref(false)
 const islandInteractive = ref(false)
+const rightClickNonce = ref(0)
 const fullscreenActive = ref(false)
 let pollTimer: ReturnType<typeof setInterval> | null = null
 let collapseTimer: ReturnType<typeof setTimeout> | null = null
@@ -30,9 +31,13 @@ export function useDockMode() {
   // 常驻模式同样需要输入轮询：舞台永远点击穿透，点击只能靠 Rust 判定
   const interactiveMode = computed(() => !hiddenMode.value)
 
-  // 通知 / alert / 拖文件靠近灵动岛时展开成胶囊；面板打开不再强制展开，保留 idle 的刘海层
+  // 通知 / alert / 拖文件靠近灵动岛 / 右键展开双栏实景微卡时展开；面板打开不再强制展开，保留 idle 的刘海层
   const forceExpanded = computed(
-    () => notificationVisible.value || state.value === 'alert' || (dragNear.value && !panelVisible.value)
+    () =>
+      notificationVisible.value
+      || state.value === 'alert'
+      || (dragNear.value && !panelVisible.value)
+      || (islandInteractive.value && !panelVisible.value)
   )
 
   const dockCollapsed = computed(
@@ -69,7 +74,14 @@ export function useDockMode() {
     }
     pollInFlight = true
     try {
-      const input = await invoke<{ over: boolean; clicked: boolean; over_peek: boolean; drag_near?: boolean; fullscreen?: boolean }>('poll_island_input', { pad: 2 })
+      const input = await invoke<{
+        over: boolean
+        clicked: boolean
+        right_clicked?: boolean
+        over_peek: boolean
+        drag_near?: boolean
+        fullscreen?: boolean
+      }>('poll_island_input', { pad: 2 })
       fullscreenActive.value = Boolean(input.fullscreen)
       if (settings.value.hideInFullscreen && fullscreenActive.value && !panelVisible.value) {
         islandHover.value = false
@@ -81,11 +93,16 @@ export function useDockMode() {
       islandHover.value = input.over
       peekHover.value = input.over_peek
       dragNear.value = Boolean(input.drag_near)
-      if ((input.over || input.clicked) && state.value === 'alert') {
+      if ((input.over || input.clicked || input.right_clicked) && state.value === 'alert') {
         window.dispatchEvent(new MouseEvent('mousemove'))
       }
-      // 点击刘海/胶囊本体打开面板：
-      // 仅在普通点击穿透模式下由 Rust 钩子转发；当胶囊形变为交互式悬停卡片时由 WebView 原生接收点击。
+      // 右键点击灵动岛：唤出/切换双栏实景微卡（不抢占左键打开大面板与悬停胶囊的原本体验）
+      if (input.right_clicked && !input.over_peek && !panelVisible.value && !islandInteractive.value) {
+        rightClickNonce.value += 1
+        return
+      }
+      // 左键点击刘海/胶囊本体打开面板：
+      // 仅在普通点击穿透模式下由 Rust 钩子转发；当胶囊形变为交互式卡片时由 WebView 原生接收点击。
       if (input.clicked && !input.over_peek && !panelVisible.value && !islandInteractive.value && settings.value.notchClickOpensPanel) {
         if (dockExpanded.value) dockExpanded.value = false
         void invoke('toggle_panel')
@@ -129,10 +146,10 @@ export function useDockMode() {
       }).catch(() => {})
     }
     if (pollTimer !== null) return
-    // 24ms (~42Hz) 极速悬停检测 + Rust 鼠标钩子 0ms 点击唤醒
+    // 36ms (~28Hz) 悬停检测 + Rust 鼠标钩子 0ms 左右键即时唤醒
     pollTimer = setInterval(() => {
       void pollOnce()
-    }, 24)
+    }, 36)
   }
 
   function stopPolling() {
@@ -221,6 +238,7 @@ export function useDockMode() {
     peekHover,
     dragNear,
     islandInteractive,
+    rightClickNonce,
     setIslandInteractive,
     stripProgress,
     stripColor,

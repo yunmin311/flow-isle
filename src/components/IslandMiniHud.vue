@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, ref } from 'vue'
 import type { TimerPhase } from '../composables/useTimer'
 import type { IslandFilePreview } from '../composables/useFileShelf'
 import { fileBadgeLabel } from '../composables/useFileShelf'
@@ -12,13 +12,17 @@ const props = defineProps<{
   formattedTime: string
   progress: number
   activeTaskTitle?: string | null
+  activeSubtaskTitle?: string | null
   nextTaskTitle?: string | null
   todayPomodoros: number
+  todayFocusMinutes: number
   companionAvatarUrl: string
   companionName: string
   radioPlaying: boolean
   radioLoading?: boolean
+  radioVolume?: number
   radioStationName?: string | null
+  radioStationDesc?: string | null
   fileCount: number
   recentFiles: IslandFilePreview[]
   copiedFileId?: string | null
@@ -30,10 +34,13 @@ const emit = defineEmits<{
   toggleRadio: []
   prevRadio: []
   nextRadio: []
+  setRadioVolume: [volume: number]
   copyFile: [id: string]
+  openFile: [id: string]
   openFiles: []
   openRadio: []
   openPanel: []
+  close: []
 }>()
 
 const manualTab = ref<'files' | 'radio' | null>(null)
@@ -45,14 +52,15 @@ const activeTab = computed<'files' | 'radio'>(() => {
   return 'files'
 })
 
-watch(() => props.radioPlaying, (playing) => {
-  if (playing && manualTab.value === null) return
-})
-
 const focusKicker = computed(() => {
   if (props.running) return props.phase === 'break' ? '休息中' : '专注中'
   if (props.hasActiveSession) return props.phase === 'break' ? '休息已暂停' : '专注已暂停'
-  return props.todayPomodoros > 0 ? `今日 ${props.todayPomodoros} 番茄` : '专注待命'
+  if (props.todayPomodoros > 0) {
+    return props.todayFocusMinutes > 0
+      ? `今日 ${props.todayPomodoros} 番茄 · ${props.todayFocusMinutes}m`
+      : `今日 ${props.todayPomodoros} 番茄`
+  }
+  return '专注待命'
 })
 
 const focusTitle = computed(() => {
@@ -60,17 +68,31 @@ const focusTitle = computed(() => {
   return props.nextTaskTitle || '自由专注'
 })
 
-const progressPct = computed(() => `${Math.round(Math.max(0, Math.min(1, props.progress)) * 100)}%`)
+const focusSubtitle = computed(() => {
+  if (props.hasActiveSession && props.activeSubtaskTitle) return `↳ ${props.activeSubtaskTitle}`
+  if (props.hasActiveSession) return props.phase === 'break' ? '放松片刻，保持呼吸' : '深度专注中'
+  return props.nextTaskTitle ? '下一步核心任务' : '左键点岛或点此开面板'
+})
+
+const progressNumber = computed(() => Math.round(Math.max(0, Math.min(1, props.progress)) * 100))
+const progressPct = computed(() => `${progressNumber.value}%`)
 
 const skipTooltip = computed(() =>
   props.phase === 'focus' ? '提前进入休息' : '结束当前休息',
 )
 
-const radioStatusText = computed(() => {
+const radioSubtitle = computed(() => {
   if (props.radioLoading) return '正在连接音频流…'
-  if (props.radioPlaying) return '正在播放'
-  return '已暂停 · 点击收听'
+  if (props.radioPlaying) return props.radioStationDesc || '正在播放专注背景音'
+  return props.radioStationDesc || '已暂停 · 点击播放'
 })
+
+const effectiveVolume = computed(() => Math.max(0, Math.min(100, Math.round(props.radioVolume ?? 50))))
+
+function onVolumeInput(event: Event) {
+  const value = Number((event.target as HTMLInputElement).value)
+  if (Number.isFinite(value)) emit('setRadioVolume', value)
+}
 </script>
 
 <template>
@@ -78,10 +100,11 @@ const radioStatusText = computed(() => {
     class="nook-card"
     :style="{ '--hud-scale': scale }"
     role="region"
-    aria-label="灵动岛实时微卡"
+    aria-label="灵动岛右键实景微卡"
     @click.stop
+    @contextmenu.prevent.stop="emit('close')"
   >
-    <!-- 左栏：专注 × 伙伴实景卡（点击卡片空白处直达完整面板） -->
+    <!-- 左栏：专注 × 伙伴实景卡 -->
     <div
       class="nook-pane nook-focus-pane"
       :class="{ 'is-running': running, 'is-break': phase === 'break' && hasActiveSession }"
@@ -103,16 +126,20 @@ const radioStatusText = computed(() => {
             <span>{{ focusKicker }}</span>
           </div>
           <div class="focus-title" :title="focusTitle">{{ focusTitle }}</div>
+          <div class="focus-sub" :title="focusSubtitle">{{ focusSubtitle }}</div>
         </div>
       </div>
 
       <div class="focus-foot">
         <div class="clock-col">
-          <span class="clock-readout">{{ formattedTime }}</span>
+          <div class="clock-line">
+            <span class="clock-readout">{{ formattedTime }}</span>
+            <span v-if="hasActiveSession" class="clock-pct">{{ progressPct }}</span>
+          </div>
           <div v-if="hasActiveSession" class="clock-progress" aria-hidden="true">
             <span class="clock-progress-fill" :style="{ width: progressPct }" />
           </div>
-          <span v-else class="clock-hint">点卡片开面板</span>
+          <span v-else class="clock-hint">左键开面板 · 右键收起</span>
         </div>
 
         <div class="focus-actions">
@@ -150,7 +177,7 @@ const radioStatusText = computed(() => {
       </div>
     </div>
 
-    <!-- 右栏：NotchNook 文件托盘 ⇄ BoringNotch 专注电台卡 -->
+    <!-- 右栏：NotchNook 文件托盘（最多 3 条）⇄ BoringNotch 专注电台卡（含音量） -->
     <div class="nook-pane nook-context-pane">
       <div class="context-head">
         <div class="ctx-tabs" role="tablist">
@@ -178,35 +205,64 @@ const radioStatusText = computed(() => {
           </button>
         </div>
 
-        <button
-          type="button"
-          class="ctx-more"
-          @click.stop="activeTab === 'files' ? emit('openFiles') : emit('openRadio')"
-        >
-          {{ activeTab === 'files' ? '全部 ›' : '切台 ›' }}
-        </button>
+        <div class="ctx-head-right">
+          <button
+            type="button"
+            class="ctx-more"
+            @click.stop="activeTab === 'files' ? emit('openFiles') : emit('openRadio')"
+          >
+            {{ activeTab === 'files' ? '全部 ›' : '切台 ›' }}
+          </button>
+          <button
+            type="button"
+            class="ctx-close"
+            title="收起微卡 (右键 / Esc / 点外部)"
+            aria-label="收起微卡"
+            @click.stop="emit('close')"
+          >
+            <svg width="9" height="9" viewBox="0 0 10 10" fill="none" aria-hidden="true">
+              <path d="M2.2 2.2L7.8 7.8M7.8 2.2L2.2 7.8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
+            </svg>
+          </button>
+        </div>
       </div>
 
-      <!-- 文件托盘实景：直接显示最近 2 个文件，点行即复制 CF_HDROP -->
+      <!-- 文件托盘实景：最近 3 个文件，点行即复制 CF_HDROP，悬停可直开 -->
       <div v-if="activeTab === 'files'" class="file-tray-body">
         <template v-if="recentFiles.length > 0">
-          <button
+          <div
             v-for="file in recentFiles"
             :key="file.id"
-            type="button"
             class="file-tray-row"
             :class="{ 'is-copied': copiedFileId === file.id }"
-            :title="`点击复制「${file.name}」，可直接 Ctrl+V 粘贴到微信 / 浏览器`"
-            @click.stop="emit('copyFile', file.id)"
           >
-            <span class="file-ext" :class="{ 'is-dir': file.isDir }">
-              {{ fileBadgeLabel(file.ext, file.isDir) }}
-            </span>
-            <span class="file-name">{{ file.name }}</span>
-            <span class="file-state">
-              {{ copiedFileId === file.id ? '✓ 已复制' : '复制' }}
-            </span>
-          </button>
+            <button
+              type="button"
+              class="file-row-main"
+              :title="`点击复制「${file.name}」，可直接 Ctrl+V 粘贴到微信 / 浏览器`"
+              @click.stop="emit('copyFile', file.id)"
+            >
+              <span class="file-ext" :class="{ 'is-dir': file.isDir }">
+                {{ fileBadgeLabel(file.ext, file.isDir) }}
+              </span>
+              <span class="file-name">{{ file.name }}</span>
+              <span class="file-state">
+                {{ copiedFileId === file.id ? '✓ 已复制' : '复制' }}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              class="file-open-btn"
+              title="直接打开文件"
+              aria-label="直接打开文件"
+              @click.stop="emit('openFile', file.id)"
+            >
+              <svg width="10" height="10" viewBox="0 0 12 12" fill="none" aria-hidden="true">
+                <path d="M4.5 2.5H9.5V7.5M9.2 2.8L3 9" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+            </button>
+          </div>
         </template>
 
         <button
@@ -215,12 +271,12 @@ const radioStatusText = computed(() => {
           class="file-empty-well"
           @click.stop="emit('openFiles')"
         >
-          <span class="file-empty-title">拖文件到岛上暂存</span>
-          <span class="file-empty-sub">点此查看剪贴板文件栏</span>
+          <span class="file-empty-title">拖文件到灵动岛暂存</span>
+          <span class="file-empty-sub">零拷贝 · 点此查看剪贴板文件栏</span>
         </button>
       </div>
 
-      <!-- 专注电台实景：电台名 + 实时律动条 + 上/播停/下 -->
+      <!-- 专注电台实景：电台名 + 简介 + 律动条 + 播控 + 音量滑条 -->
       <div v-else class="radio-deck-body">
         <div class="radio-info-row">
           <div class="radio-eq" :class="{ playing: radioPlaying }" aria-hidden="true">
@@ -230,7 +286,7 @@ const radioStatusText = computed(() => {
             <div class="radio-name" :title="radioStationName || '专注电台'">
               {{ radioStationName || 'Code Radio' }}
             </div>
-            <div class="radio-sub">{{ radioStatusText }}</div>
+            <div class="radio-sub" :title="radioSubtitle">{{ radioSubtitle }}</div>
           </div>
         </div>
 
@@ -278,6 +334,24 @@ const radioStatusText = computed(() => {
             </svg>
           </button>
         </div>
+
+        <label class="radio-vol-row" title="调节专注电台音量" @click.stop>
+          <svg class="vol-icon" width="11" height="11" viewBox="0 0 12 12" fill="none" aria-hidden="true">
+            <path d="M2 4.5H4.2L6.8 2.4V9.6L4.2 7.5H2V4.5Z" fill="currentColor" />
+            <path d="M8.4 4.2C9.1 4.9 9.1 7.1 8.4 7.8" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" />
+          </svg>
+          <input
+            type="range"
+            class="radio-vol-slider"
+            min="0"
+            max="100"
+            step="2"
+            :value="effectiveVolume"
+            aria-label="电台音量"
+            @input="onVolumeInput"
+          />
+          <span class="vol-num">{{ effectiveVolume }}%</span>
+        </label>
       </div>
     </div>
   </div>
@@ -286,7 +360,7 @@ const radioStatusText = computed(() => {
 <style scoped>
 .nook-card {
   display: grid;
-  grid-template-columns: 1.06fr 1fr;
+  grid-template-columns: 1.03fr 1fr;
   gap: calc(8px * var(--hud-scale, 1));
   width: 100%;
   height: 100%;
@@ -302,8 +376,8 @@ const radioStatusText = computed(() => {
   justify-content: space-between;
   min-width: 0;
   min-height: 0;
-  padding: calc(8px * var(--hud-scale, 1)) calc(10px * var(--hud-scale, 1));
-  border-radius: calc(13px * var(--hud-scale, 1));
+  padding: calc(9px * var(--hud-scale, 1)) calc(10px * var(--hud-scale, 1));
+  border-radius: calc(14px * var(--hud-scale, 1));
   background: var(--v2-surface);
   border: 1px solid var(--v2-line-soft);
   box-shadow: inset 0 1px 0 var(--v2-specular);
@@ -330,14 +404,14 @@ const radioStatusText = computed(() => {
 .focus-head {
   display: flex;
   align-items: center;
-  gap: calc(8px * var(--hud-scale, 1));
+  gap: calc(9px * var(--hud-scale, 1));
   min-width: 0;
 }
 
 .pet-chip {
-  width: calc(34px * var(--hud-scale, 1));
-  height: calc(34px * var(--hud-scale, 1));
-  border-radius: calc(10px * var(--hud-scale, 1));
+  width: calc(38px * var(--hud-scale, 1));
+  height: calc(38px * var(--hud-scale, 1));
+  border-radius: calc(11px * var(--hud-scale, 1));
   background: var(--ui-well);
   border: 1px solid var(--v2-line-soft);
   display: flex;
@@ -352,8 +426,8 @@ const radioStatusText = computed(() => {
 }
 
 .pet-sprite {
-  width: calc(28px * var(--hud-scale, 1));
-  height: calc(28px * var(--hud-scale, 1));
+  width: calc(32px * var(--hud-scale, 1));
+  height: calc(32px * var(--hud-scale, 1));
   object-fit: contain;
   image-rendering: pixelated;
 }
@@ -376,7 +450,7 @@ const radioStatusText = computed(() => {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 1px;
+  gap: 1.5px;
 }
 
 .focus-kicker {
@@ -415,13 +489,22 @@ const radioStatusText = computed(() => {
 }
 
 .focus-title {
-  font-size: calc(12px * var(--hud-scale, 1));
+  font-size: calc(12.5px * var(--hud-scale, 1));
   font-weight: 650;
   color: var(--v2-ink);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  line-height: 1.3;
+  line-height: 1.25;
+}
+
+.focus-sub {
+  font-size: calc(10px * var(--hud-scale, 1));
+  color: var(--v2-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  line-height: 1.2;
 }
 
 .focus-foot {
@@ -439,14 +522,28 @@ const radioStatusText = computed(() => {
   gap: 4px;
 }
 
+.clock-line {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
 .clock-readout {
   font-family: var(--font-mono);
-  font-size: calc(17px * var(--hud-scale, 1));
+  font-size: calc(19px * var(--hud-scale, 1));
   font-weight: 700;
   letter-spacing: -0.02em;
   line-height: 1;
   font-variant-numeric: tabular-nums;
   color: var(--v2-ink);
+}
+
+.clock-pct {
+  font-family: var(--font-mono);
+  font-size: calc(10px * var(--hud-scale, 1));
+  font-weight: 600;
+  color: var(--v2-secondary);
+  font-variant-numeric: tabular-nums;
 }
 
 .nook-focus-pane.is-running .clock-readout {
@@ -459,7 +556,7 @@ const radioStatusText = computed(() => {
 
 .clock-progress {
   width: 100%;
-  height: 3px;
+  height: 3.5px;
   border-radius: 999px;
   background: var(--v2-line);
   overflow: hidden;
@@ -478,7 +575,7 @@ const radioStatusText = computed(() => {
 }
 
 .clock-hint {
-  font-size: calc(10px * var(--hud-scale, 1));
+  font-size: calc(9.5px * var(--hud-scale, 1));
   color: var(--v2-muted);
   line-height: 1;
 }
@@ -494,8 +591,8 @@ const radioStatusText = computed(() => {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: calc(30px * var(--hud-scale, 1));
-  height: calc(30px * var(--hud-scale, 1));
+  width: calc(31px * var(--hud-scale, 1));
+  height: calc(31px * var(--hud-scale, 1));
   padding: 0;
   border-radius: 999px;
   border: 1px solid var(--v2-line);
@@ -511,8 +608,8 @@ const radioStatusText = computed(() => {
 }
 
 .circle-btn.sm {
-  width: calc(26px * var(--hud-scale, 1));
-  height: calc(26px * var(--hud-scale, 1));
+  width: calc(25px * var(--hud-scale, 1));
+  height: calc(25px * var(--hud-scale, 1));
 }
 
 .circle-btn.primary {
@@ -604,6 +701,13 @@ const radioStatusText = computed(() => {
   background: var(--v2-break);
 }
 
+.ctx-head-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
 .ctx-more {
   padding: 0 2px;
   border: 0;
@@ -621,31 +725,48 @@ const radioStatusText = computed(() => {
   color: var(--v2-accent);
 }
 
+.ctx-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: calc(18px * var(--hud-scale, 1));
+  height: calc(18px * var(--hud-scale, 1));
+  padding: 0;
+  border-radius: 5px;
+  border: 0;
+  background: transparent;
+  color: var(--v2-muted);
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.ctx-close:hover {
+  background: var(--ui-well);
+  color: var(--v2-ink);
+}
+
 .file-tray-body {
   display: flex;
   flex-direction: column;
-  justify-content: center;
+  justify-content: flex-start;
   gap: calc(4px * var(--hud-scale, 1));
   flex: 1;
   min-height: 0;
-  margin-top: calc(5px * var(--hud-scale, 1));
+  margin-top: calc(6px * var(--hud-scale, 1));
 }
 
 .file-tray-row {
   display: flex;
   align-items: center;
-  gap: calc(6px * var(--hud-scale, 1));
+  gap: 2px;
   width: 100%;
-  height: calc(27px * var(--hud-scale, 1));
-  padding: 0 calc(7px * var(--hud-scale, 1));
-  border-radius: calc(8px * var(--hud-scale, 1));
+  height: calc(25px * var(--hud-scale, 1));
+  padding: 0 3px 0 0;
+  border-radius: calc(7px * var(--hud-scale, 1));
   border: 1px solid var(--v2-line-soft);
   background: var(--ui-well);
-  color: var(--v2-ink);
-  font-family: inherit;
-  text-align: left;
-  cursor: pointer;
-  transition: background-color 120ms ease, border-color 120ms ease, transform 90ms ease;
+  box-sizing: border-box;
+  transition: background-color 120ms ease, border-color 120ms ease;
 }
 
 .file-tray-row:hover {
@@ -653,13 +774,25 @@ const radioStatusText = computed(() => {
   border-color: color-mix(in srgb, var(--v2-accent) 36%, var(--v2-line));
 }
 
-.file-tray-row:active {
-  transform: scale(0.98);
-}
-
 .file-tray-row.is-copied {
   background: color-mix(in srgb, var(--v2-break) 15%, var(--ui-well));
   border-color: color-mix(in srgb, var(--v2-break) 42%, transparent);
+}
+
+.file-row-main {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  gap: calc(5px * var(--hud-scale, 1));
+  padding: 0 4px 0 calc(6px * var(--hud-scale, 1));
+  border: 0;
+  background: transparent;
+  color: var(--v2-ink);
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
 }
 
 .file-ext {
@@ -692,7 +825,7 @@ const radioStatusText = computed(() => {
 }
 
 .file-state {
-  font-size: calc(10px * var(--hud-scale, 1));
+  font-size: calc(9.5px * var(--hud-scale, 1));
   font-weight: 600;
   color: var(--v2-accent);
   opacity: 0;
@@ -710,12 +843,38 @@ const radioStatusText = computed(() => {
   color: var(--v2-break);
 }
 
+.file-open-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: calc(19px * var(--hud-scale, 1));
+  height: calc(19px * var(--hud-scale, 1));
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--v2-secondary);
+  opacity: 0.55;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: opacity 110ms ease, background-color 110ms ease, color 110ms ease;
+}
+
+.file-tray-row:hover .file-open-btn {
+  opacity: 1;
+}
+
+.file-open-btn:hover {
+  background: var(--v2-surface);
+  color: var(--v2-accent);
+}
+
 .file-empty-well {
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 2px;
+  gap: 3px;
   width: 100%;
   flex: 1;
   border-radius: calc(9px * var(--hud-scale, 1));
@@ -747,9 +906,10 @@ const radioStatusText = computed(() => {
   display: flex;
   flex-direction: column;
   justify-content: space-between;
+  gap: calc(5px * var(--hud-scale, 1));
   flex: 1;
   min-height: 0;
-  margin-top: calc(5px * var(--hud-scale, 1));
+  margin-top: calc(6px * var(--hud-scale, 1));
 }
 
 .radio-info-row {
@@ -832,5 +992,34 @@ const radioStatusText = computed(() => {
   align-items: center;
   justify-content: center;
   gap: calc(10px * var(--hud-scale, 1));
+}
+
+.radio-vol-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--v2-secondary);
+}
+
+.vol-icon {
+  flex-shrink: 0;
+}
+
+.radio-vol-slider {
+  flex: 1;
+  min-width: 0;
+  height: 4px;
+  accent-color: var(--v2-accent);
+  cursor: pointer;
+}
+
+.vol-num {
+  width: 26px;
+  text-align: right;
+  font-family: var(--font-mono);
+  font-size: calc(9.5px * var(--hud-scale, 1));
+  font-variant-numeric: tabular-nums;
+  color: var(--v2-muted);
+  flex-shrink: 0;
 }
 </style>

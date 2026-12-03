@@ -626,8 +626,10 @@ function emitRadioState() {
   emit('radio-state-update', {
     playing: playing.value,
     loading: loading.value,
+    volume: radioSettings.value.volume,
     stationId: radioSettings.value.currentStationId,
     stationName: currentStation.value?.name ?? null,
+    stationDesc: currentStation.value?.description ?? null,
     stationKeyword: currentStation.value?.keyword ?? null,
   }).catch(() => {})
 }
@@ -659,6 +661,9 @@ function ensureRadioRequestListener() {
       stepStation(1)
     } else if (payload === 'prev') {
       stepStation(-1)
+    } else if (typeof payload === 'string' && payload.startsWith('volume:')) {
+      const parsed = Number(payload.slice(7))
+      if (Number.isFinite(parsed)) void setVolume(parsed)
     }
   }).catch(() => {})
 }

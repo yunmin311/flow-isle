@@ -26,6 +26,7 @@ export interface TimerStatePayload {
   activeSubtaskTitle: string | null
   nextTaskTitle?: string | null
   todayPomodoros?: number
+  todayFocusMinutes?: number
   syncedAt: number
 }
 
@@ -62,6 +63,7 @@ export function useTimerBridge() {
       activeSubtaskTitle: timer.activeSubtaskTitle.value,
       nextTaskTitle: resolveNextTaskTitle(),
       todayPomodoros: todayStat.value.pomodoros,
+      todayFocusMinutes: todayStat.value.focusMinutes,
     }
   }
 
@@ -236,6 +238,7 @@ export function useTimerBridge() {
         tasks.value.find(t => t.id === timer.activeTaskId.value)?.title ?? null,
         resolveNextTaskTitle(),
         todayStat.value.pomodoros,
+        todayStat.value.focusMinutes,
       ],
       () => emitTimerState(),
     )

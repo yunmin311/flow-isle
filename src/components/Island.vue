@@ -40,8 +40,8 @@ const { settings, applyExternalSettings } = useSettings();
 const { selectedCompanion, applyExternalCompanionState } = useCompanion();
 const {
     dockCollapsed,
-    islandHover,
     dragNear,
+    rightClickNonce,
     setIslandInteractive,
     stripProgress,
     stripColor,
@@ -57,6 +57,7 @@ let unlistenRadio: (() => void) | null = null;
 let unlistenTelemetry: (() => void) | null = null;
 let unlistenFileShelf: (() => void) | null = null;
 let unlistenFileCopied: (() => void) | null = null;
+let unlistenOutsideClick: (() => void) | null = null;
 let unlistenDragDrop: (() => void) | null = null;
 let unlistenNotification: (() => void) | null = null;
 let unlistenSystemNotification: (() => void) | null = null;
@@ -70,9 +71,12 @@ let panelStateTimer: ReturnType<typeof setInterval> | null = null;
 
 const radioPlaying = ref(false);
 const radioLoading = ref(false);
+const radioVolume = ref(50);
 const radioStationName = ref<string | null>(null);
+const radioStationDesc = ref<string | null>(null);
 const nextTaskTitle = ref<string | null>(null);
 const todayPomodoros = ref(0);
+const todayFocusMinutes = ref(0);
 const fileShelfCount = ref(0);
 const fileShelfRecent = ref<IslandFilePreview[]>([]);
 const copiedFileId = ref<string | null>(null);
@@ -85,11 +89,8 @@ const dropSettledLabel = ref<string | null>(null);
 let dropAbsorbTimer: number | null = null;
 let dropSettledTimer: number | null = null;
 
-// Single-surface hover morph mini-panel state
-const miniHudOpen = ref(false);
-const domPointerInside = ref(false);
-let miniHudShowTimer: number | null = null;
-let miniHudHideTimer: number | null = null;
+// Right-click Dual-Pane Live Card state（右键主动唤出，不再随鼠标悬停误触抢占原灵动岛）
+const liveCardOpen = ref(false);
 const unreadCount = ref(0);
 const unreadBadgeMode = computed(() => settings.value.unreadBadgeMode ?? 'off');
 const visibleUnreadCount = computed(() =>
@@ -145,11 +146,23 @@ async function reportLayout() {
     const el = shellRef.value;
     if (!el) return;
     const r = el.getBoundingClientRect();
-    const sig = `${Math.round(r.left)},${Math.round(r.top)},${Math.round(r.width)},${Math.round(r.height)}`;
+    let w = r.width;
+    let h = r.height;
+    let x = r.left;
+    const y = r.top;
+    // 右键微卡展开动画期间立即上报目标展开矩形，防止动画未落定前点击卡片底部按钮被误判为外部点击
+    if (showHoverMorph.value) {
+        const targetW = Math.max(w, shellWidth.value);
+        const targetH = Math.max(h, shellHeight.value);
+        x = r.left + (r.width - targetW) / 2;
+        w = targetW;
+        h = targetH;
+    }
+    const sig = `${Math.round(x)},${Math.round(y)},${Math.round(w)},${Math.round(h)}`;
     if (sig === lastReportedLayout) return;
     lastReportedLayout = sig;
     try {
-        await invoke("set_island_layout", { x: r.left, y: r.top, w: r.width, h: r.height });
+        await invoke("set_island_layout", { x, y, w, h });
     } catch {
         // window closing
     }
@@ -193,10 +206,9 @@ const dragApproach = computed(
     () => dragNear.value && !fileDragHover.value && !panelOpen.value && !showStrip.value,
 );
 
-const canShowMiniHud = computed(
+const canShowLiveCard = computed(
     () =>
         !panelOpen.value &&
-        !showStrip.value &&
         !notificationType.value &&
         !systemPeek.value &&
         !fileDragHover.value &&
@@ -205,53 +217,27 @@ const canShowMiniHud = computed(
         !dropSettledLabel.value,
 );
 
-const showHoverMorph = computed(() => canShowMiniHud.value && miniHudOpen.value);
-const hoverPointerActive = computed(() => islandHover.value || domPointerInside.value);
+const showHoverMorph = computed(() => canShowLiveCard.value && liveCardOpen.value);
 
-watch([hoverPointerActive, canShowMiniHud], ([over, allowed]) => {
-    if (!allowed) {
-        if (miniHudShowTimer !== null) {
-            window.clearTimeout(miniHudShowTimer);
-            miniHudShowTimer = null;
-        }
-        if (miniHudHideTimer !== null) {
-            window.clearTimeout(miniHudHideTimer);
-            miniHudHideTimer = null;
-        }
-        miniHudOpen.value = false;
-        domPointerInside.value = false;
-        return;
-    }
-    if (over) {
-        if (miniHudHideTimer !== null) {
-            window.clearTimeout(miniHudHideTimer);
-            miniHudHideTimer = null;
-        }
-        if (!miniHudOpen.value && miniHudShowTimer === null) {
-            miniHudShowTimer = window.setTimeout(() => {
-                miniHudShowTimer = null;
-                if (canShowMiniHud.value && hoverPointerActive.value) {
-                    miniHudOpen.value = true;
-                }
-            }, 45);
-        }
-    } else {
-        if (miniHudShowTimer !== null) {
-            window.clearTimeout(miniHudShowTimer);
-            miniHudShowTimer = null;
-        }
-        if (miniHudOpen.value && miniHudHideTimer === null) {
-            miniHudHideTimer = window.setTimeout(() => {
-                miniHudHideTimer = null;
-                if (!hoverPointerActive.value) {
-                    miniHudOpen.value = false;
-                }
-            }, 130);
-        }
+function closeLiveCard() {
+    liveCardOpen.value = false;
+    setIslandInteractive(false);
+}
+
+// 右键点击灵动岛：唤出双栏实景微卡
+watch(rightClickNonce, (nonce) => {
+    if (nonce <= 0) return;
+    if (!canShowLiveCard.value) return;
+    liveCardOpen.value = !liveCardOpen.value;
+});
+
+watch(canShowLiveCard, (allowed) => {
+    if (!allowed && liveCardOpen.value) {
+        liveCardOpen.value = false;
     }
 });
 
-// 单体形变展开或暂存回执期间：临时关闭点击穿透 & 交出 Rust 左键钩子，让微控条按钮原生精准点击
+// 右键展开实景微卡或暂存回执期间：临时关闭点击穿透 & 交出 Rust 左右键钩子，让卡片内控件原生精准交互
 watch(
     [showHoverMorph, dropSettledLabel, panelOpen],
     ([morphOn, settled, panel]) => {
@@ -298,17 +284,21 @@ watch(panelOpen, (open) => {
     }
 });
 
-// 悬停展开后的胶囊：点击顶栏打开专注清单；若处于文件暂存回执态则直达「文件」栏
+// 点击胶囊打开专注清单；若处于文件暂存回执态则直达「文件」栏
 function onCapsuleClick() {
     if (showStrip.value) return;
     if (dropSettledLabel.value) {
         void onDropSettledClick();
         return;
     }
-    miniHudOpen.value = false;
-    domPointerInside.value = false;
-    setIslandInteractive(false);
+    closeLiveCard();
     void invoke("toggle_panel");
+}
+
+function onIslandKeydown(event: KeyboardEvent) {
+    if (event.key === "Escape" && liveCardOpen.value) {
+        closeLiveCard();
+    }
 }
 
 // 形变 / 缩放 / 通知后上报新矩形（含单体展开、文件口袋、回执态）
@@ -481,14 +471,21 @@ function onHudNextRadio() {
     void emitTo("panel", "island-radio-control", "next").catch(() => {});
 }
 
+function onHudSetRadioVolume(vol: number) {
+    radioVolume.value = Math.max(0, Math.min(100, Math.round(vol)));
+    void emitTo("panel", "island-radio-control", `volume:${radioVolume.value}`).catch(() => {});
+}
+
 function onHudCopyFile(id: string) {
     void emitTo("panel", "island-copy-file", { id }).catch(() => {});
 }
 
+function onHudOpenFile(id: string) {
+    void emitTo("panel", "island-open-file", { id }).catch(() => {});
+}
+
 async function onHudOpenFiles() {
-    miniHudOpen.value = false;
-    domPointerInside.value = false;
-    setIslandInteractive(false);
+    closeLiveCard();
     try {
         await emitTo("panel", "open-clipboard", { tab: "files" });
     } finally {
@@ -497,9 +494,7 @@ async function onHudOpenFiles() {
 }
 
 async function onHudOpenRadio() {
-    miniHudOpen.value = false;
-    domPointerInside.value = false;
-    setIslandInteractive(false);
+    closeLiveCard();
     try {
         await emitTo("panel", "open-radio");
     } finally {
@@ -508,9 +503,7 @@ async function onHudOpenRadio() {
 }
 
 function onHudOpenPanel() {
-    miniHudOpen.value = false;
-    domPointerInside.value = false;
-    setIslandInteractive(false);
+    closeLiveCard();
     void invoke("toggle_panel");
 }
 
@@ -831,12 +824,14 @@ const capsuleRadius = computed(() => capsuleHeight.value / 2);
 const NOTCH_WIDTH = 160;
 const notchWidth = computed(() => NOTCH_WIDTH * (settings.value.islandScale ?? 1));
 
-// 单体物理形变目标尺寸（双栏实景微卡 / 四段磁吸文件口袋 / 内联回执）
+const cardScale = computed(() => Math.min(settings.value.islandScale ?? 1, 1.16));
+
+// 单体物理形变目标尺寸（右键双栏实景微卡 / 四段磁吸文件口袋 / 内联回执）
 const shellWidth = computed(() => {
     const scale = settings.value.islandScale ?? 1;
     if (showStrip.value) return notchWidth.value;
     if (fileDragHover.value) return 368 * scale;
-    if (showHoverMorph.value) return 396 * scale;
+    if (showHoverMorph.value) return 416 * cardScale.value;
     if (dragApproach.value) return (activeBaseWidth.value + 22) * scale;
     if (dropSettledLabel.value) return 348 * scale;
     return capsuleWidth.value;
@@ -846,7 +841,7 @@ const shellHeight = computed(() => {
     const scale = settings.value.islandScale ?? 1;
     if (showStrip.value) return DOCK_STRIP_WINDOW_H * scale;
     if (fileDragHover.value) return 94 * scale;
-    if (showHoverMorph.value) return 114 * scale;
+    if (showHoverMorph.value) return 136 * cardScale.value;
     if (dragApproach.value) return (BASE_HEIGHT + 7) * scale;
     return capsuleHeight.value;
 });
@@ -855,7 +850,7 @@ const shellBorderRadius = computed(() => {
     const scale = settings.value.islandScale ?? 1;
     if (showStrip.value) return "0 0 10px 10px";
     if (fileDragHover.value) return `${24 * scale}px`;
-    if (showHoverMorph.value) return `${22 * scale}px`;
+    if (showHoverMorph.value) return `${22 * cardScale.value}px`;
     if (dragApproach.value) return `${((BASE_HEIGHT + 7) / 2) * scale}px`;
     return `${capsuleRadius.value}px`;
 });
@@ -952,6 +947,7 @@ function startLocalCountdown(endAt: number) {
 }
 
 onMounted(async () => {
+    window.addEventListener("keydown", onIslandKeydown);
     invoke("set_click_through", { ignore: true });
 
     // 空闲检测喂食：岛窗口是点击穿透的收不到输入，
@@ -1008,6 +1004,9 @@ onMounted(async () => {
             if (typeof payload.todayPomodoros === "number") {
                 todayPomodoros.value = Math.max(0, payload.todayPomodoros);
             }
+            if (typeof payload.todayFocusMinutes === "number") {
+                todayFocusMinutes.value = Math.max(0, payload.todayFocusMinutes);
+            }
             if (payload.phase !== timer.phase.value) {
                 timer.phase.value = payload.phase;
             }
@@ -1057,10 +1056,21 @@ onMounted(async () => {
         }
     });
 
-    unlistenRadio = await listen<{ playing: boolean; loading?: boolean; stationId: string | null; stationName?: string | null }>("radio-state-update", ({ payload }) => {
+    unlistenRadio = await listen<{
+        playing: boolean;
+        loading?: boolean;
+        volume?: number;
+        stationId: string | null;
+        stationName?: string | null;
+        stationDesc?: string | null;
+    }>("radio-state-update", ({ payload }) => {
         radioPlaying.value = Boolean(payload?.playing);
         radioLoading.value = Boolean(payload?.loading);
+        if (typeof payload?.volume === "number" && Number.isFinite(payload.volume)) {
+            radioVolume.value = Math.max(0, Math.min(100, Math.round(payload.volume)));
+        }
         radioStationName.value = payload?.stationName ?? null;
+        radioStationDesc.value = payload?.stationDesc ?? null;
     });
     emit("radio-state-request").catch(() => {});
 
@@ -1072,7 +1082,7 @@ onMounted(async () => {
     unlistenFileShelf = await listen<{ count?: number; recentFiles?: IslandFilePreview[] }>("file-shelf-update", ({ payload }) => {
         fileShelfCount.value = Math.max(0, Number(payload?.count ?? 0));
         if (Array.isArray(payload?.recentFiles)) {
-            fileShelfRecent.value = payload.recentFiles.slice(0, 2);
+            fileShelfRecent.value = payload.recentFiles.slice(0, 3);
         }
     });
     emit("file-shelf-request").catch(() => {});
@@ -1087,14 +1097,20 @@ onMounted(async () => {
         }, 1500);
     });
 
+    // 右键展开实景微卡后，点击桌面/其它应用任意位置即顺滑收起（不吞掉外部点击）
+    unlistenOutsideClick = await listen("island-outside-click", () => {
+        if (liveCardOpen.value) {
+            closeLiveCard();
+        }
+    });
+
     // 灵动岛四段磁吸文件拖拽接管：预热 → 口袋展开 → 吸入脉动 → 岛内轻量回执
     try {
         unlistenDragDrop = await getCurrentWebview().onDragDropEvent((event) => {
             const payload = event.payload;
             if (payload.type === "enter" || payload.type === "over") {
                 fileDragHover.value = true;
-                miniHudOpen.value = false;
-                domPointerInside.value = false;
+                closeLiveCard();
             } else if (payload.type === "drop") {
                 fileDragHover.value = false;
                 if (payload.paths?.length) {
@@ -1154,12 +1170,11 @@ onMounted(async () => {
 });
 
 onUnmounted(() => {
+    window.removeEventListener("keydown", onIslandKeydown);
     if (activityTimer !== null) clearInterval(activityTimer);
     if (panelStateTimer !== null) clearInterval(panelStateTimer);
     if (layoutThrottleTimer !== null) window.clearTimeout(layoutThrottleTimer);
     if (layoutSettleTimer !== null) window.clearTimeout(layoutSettleTimer);
-    if (miniHudShowTimer !== null) window.clearTimeout(miniHudShowTimer);
-    if (miniHudHideTimer !== null) window.clearTimeout(miniHudHideTimer);
     if (copiedFileTimer !== null) window.clearTimeout(copiedFileTimer);
     if (dropAbsorbTimer !== null) window.clearTimeout(dropAbsorbTimer);
     if (dropSettledTimer !== null) window.clearTimeout(dropSettledTimer);
@@ -1176,6 +1191,7 @@ onUnmounted(() => {
     unlistenTelemetry?.();
     unlistenFileShelf?.();
     unlistenFileCopied?.();
+    unlistenOutsideClick?.();
     unlistenDragDrop?.();
     unlistenNotification?.();
     unlistenSystemNotification?.();
@@ -1209,9 +1225,8 @@ onUnmounted(() => {
                 <div
                     ref="shellRef"
                     class="capsule-shell relative flex items-center justify-center"
-                    @mouseenter="domPointerInside = true"
-                    @mouseleave="domPointerInside = false"
                     @click="onCapsuleClick"
+                    @contextmenu.prevent="showHoverMorph ? closeLiveCard() : undefined"
                     :class="{
                         'ring-focus':
                             timer.phase.value === 'focus' && timer.running.value,
@@ -1277,24 +1292,28 @@ onUnmounted(() => {
                                     <span class="settled-action">查看 ›</span>
                                 </div>
 
-                                <!-- 双栏实景微卡（BoringNotch / NotchNook 风格，零双层顶栏） -->
+                                <!-- 双栏实景微卡（右键主动唤出，不抢占日常悬停胶囊） -->
                                 <IslandMiniHud
                                     v-else-if="showHoverMorph"
                                     key="nook"
-                                    :scale="settings.islandScale ?? 1"
+                                    :scale="cardScale"
                                     :phase="timer.phase.value"
                                     :running="timer.running.value"
                                     :has-active-session="Boolean(timer.activeTaskId.value || timer.remaining.value < timer.totalDuration.value)"
                                     :formatted-time="formattedClock"
                                     :progress="progressScale"
                                     :active-task-title="timer.activeTaskTitle.value"
+                                    :active-subtask-title="timer.activeSubtaskTitle.value"
                                     :next-task-title="nextTaskTitle"
                                     :today-pomodoros="todayPomodoros"
+                                    :today-focus-minutes="todayFocusMinutes"
                                     :companion-avatar-url="selectedCompanion.sitUrl"
                                     :companion-name="selectedCompanion.name"
                                     :radio-playing="radioPlaying"
                                     :radio-loading="radioLoading"
+                                    :radio-volume="radioVolume"
                                     :radio-station-name="radioStationName"
+                                    :radio-station-desc="radioStationDesc"
                                     :file-count="fileShelfCount"
                                     :recent-files="fileShelfRecent"
                                     :copied-file-id="copiedFileId"
@@ -1303,10 +1322,13 @@ onUnmounted(() => {
                                     @toggle-radio="onHudToggleRadio"
                                     @prev-radio="onHudPrevRadio"
                                     @next-radio="onHudNextRadio"
+                                    @set-radio-volume="onHudSetRadioVolume"
                                     @copy-file="onHudCopyFile"
+                                    @open-file="onHudOpenFile"
                                     @open-files="onHudOpenFiles"
                                     @open-radio="onHudOpenRadio"
                                     @open-panel="onHudOpenPanel"
+                                    @close="closeLiveCard"
                                 />
 
                                 <!-- 常规态 / 靠近预热态 -->

@@ -73,7 +73,7 @@ export interface IslandFilePreview {
 
 function broadcastCount() {
   const latest = records.value[0]
-  const recentFiles: IslandFilePreview[] = records.value.slice(0, 2).map(r => ({
+  const recentFiles: IslandFilePreview[] = records.value.slice(0, 3).map(r => ({
     id: r.id,
     name: r.name,
     ext: r.ext,
@@ -324,6 +324,11 @@ export function startFileShelf() {
       if (!target) return
       const ok = await copyFile(target.id)
       emit('island-file-copied', { ok, id: target.id, name: target.name }).catch(() => {})
+    }).catch(() => {})
+
+    listen<{ id?: string }>('island-open-file', async ({ payload }) => {
+      if (!payload?.id) return
+      await openFile(payload.id)
     }).catch(() => {})
   })()
   return ready

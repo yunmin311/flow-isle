@@ -1428,55 +1428,102 @@ fn is_mouse_over_peek_inner() -> bool {
 // 在别处点击后 120ms 内移到岛上会被误判成"点了刘海"。
 #[cfg(target_os = "windows")]
 mod mouse_hook {
+    use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::{mpsc, Mutex, OnceLock};
     use std::time::Instant;
     use tauri::{AppHandle, Emitter, Manager, Runtime};
     use windows::Win32::Foundation::{LPARAM, LRESULT, WPARAM};
     use windows::Win32::UI::WindowsAndMessaging::{
         CallNextHookEx, GetMessageW, MSLLHOOKSTRUCT, MSG, SetWindowsHookExW, WH_MOUSE_LL,
-        WM_LBUTTONDOWN,
+        WM_LBUTTONDOWN, WM_RBUTTONDOWN, WM_RBUTTONUP,
     };
 
+    #[derive(Clone, Copy)]
+    enum HookWakeEvent {
+        IslandClick,
+        OutsideClick,
+    }
+
     pub static PENDING_CLICK: Mutex<Option<(i32, i32, Instant)>> = Mutex::new(None);
-    static CLICK_WAKE_TX: OnceLock<mpsc::SyncSender<()>> = OnceLock::new();
+    pub static PENDING_RIGHT_CLICK: Mutex<Option<(i32, i32, Instant)>> = Mutex::new(None);
+    static SWALLOW_NEXT_RBUTTONUP: AtomicBool = AtomicBool::new(false);
+    static CLICK_WAKE_TX: OnceLock<mpsc::SyncSender<HookWakeEvent>> = OnceLock::new();
+
+    fn point_in_island(x: i32, y: i32) -> bool {
+        if let Some(layout) = super::island_layout() {
+            x >= layout.x
+                && x <= layout.x + layout.w
+                && y >= layout.y
+                && y <= layout.y + layout.h
+        } else {
+            false
+        }
+    }
 
     unsafe extern "system" fn hook_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
-        if code >= 0 && wparam.0 as u32 == WM_LBUTTONDOWN {
-            let info = &*(lparam.0 as *const MSLLHOOKSTRUCT);
-            if let Ok(mut slot) = PENDING_CLICK.lock() {
-                *slot = Some((info.pt.x, info.pt.y, Instant::now()));
-            }
-
-            // 岛本身是点击穿透舞台：仅当岛可见且开启捕获、点击落在岛矩形内时才吞掉左键，
-            // 避免面板打开的同时触发后面应用的按钮；同时以非阻塞方式立即唤醒前端响应点击。
-            let capture = super::ISLAND_CLICK_CAPTURE
-                .load(std::sync::atomic::Ordering::Relaxed)
+        if code >= 0 {
+            let msg = wparam.0 as u32;
+            let capture = super::ISLAND_CLICK_CAPTURE.load(Ordering::Relaxed)
                 && !super::island_user_hidden();
-            if capture {
-                if let Some(layout) = super::island_layout() {
-                    if info.pt.x >= layout.x
-                        && info.pt.x <= layout.x + layout.w
-                        && info.pt.y >= layout.y
-                        && info.pt.y <= layout.y + layout.h
-                    {
+
+            if msg == WM_LBUTTONDOWN {
+                let info = &*(lparam.0 as *const MSLLHOOKSTRUCT);
+                let inside = point_in_island(info.pt.x, info.pt.y);
+                if capture {
+                    if let Ok(mut slot) = PENDING_CLICK.lock() {
+                        *slot = Some((info.pt.x, info.pt.y, Instant::now()));
+                    }
+                    if inside {
                         if let Some(tx) = CLICK_WAKE_TX.get() {
-                            let _ = tx.try_send(());
+                            let _ = tx.try_send(HookWakeEvent::IslandClick);
                         }
                         return LRESULT(1);
                     }
+                } else if !inside {
+                    if let Some(tx) = CLICK_WAKE_TX.get() {
+                        let _ = tx.try_send(HookWakeEvent::OutsideClick);
+                    }
                 }
+            } else if msg == WM_RBUTTONDOWN {
+                let info = &*(lparam.0 as *const MSLLHOOKSTRUCT);
+                let inside = point_in_island(info.pt.x, info.pt.y);
+                if capture {
+                    if inside {
+                        if let Ok(mut slot) = PENDING_RIGHT_CLICK.lock() {
+                            *slot = Some((info.pt.x, info.pt.y, Instant::now()));
+                        }
+                        SWALLOW_NEXT_RBUTTONUP.store(true, Ordering::Relaxed);
+                        if let Some(tx) = CLICK_WAKE_TX.get() {
+                            let _ = tx.try_send(HookWakeEvent::IslandClick);
+                        }
+                        return LRESULT(1);
+                    }
+                } else if !inside {
+                    if let Some(tx) = CLICK_WAKE_TX.get() {
+                        let _ = tx.try_send(HookWakeEvent::OutsideClick);
+                    }
+                }
+            } else if msg == WM_RBUTTONUP && SWALLOW_NEXT_RBUTTONUP.swap(false, Ordering::Relaxed) {
+                return LRESULT(1);
             }
         }
         CallNextHookEx(None, code, wparam, lparam)
     }
 
     pub fn install<R: Runtime>(app: AppHandle<R>) {
-        let (tx, rx) = mpsc::sync_channel::<()>(2);
+        let (tx, rx) = mpsc::sync_channel::<HookWakeEvent>(4);
         let _ = CLICK_WAKE_TX.set(tx);
         std::thread::spawn(move || {
-            while rx.recv().is_ok() {
+            while let Ok(ev) = rx.recv() {
                 if let Some(main) = app.get_webview_window("main") {
-                    let _ = main.emit("island-click-instant", ());
+                    match ev {
+                        HookWakeEvent::IslandClick => {
+                            let _ = main.emit("island-click-instant", ());
+                        }
+                        HookWakeEvent::OutsideClick => {
+                            let _ = main.emit("island-outside-click", ());
+                        }
+                    }
                 }
             }
         });
@@ -1491,12 +1538,16 @@ mod mouse_hook {
 }
 
 #[cfg(target_os = "windows")]
-fn take_pending_click_inside<R: Runtime>(window: &WebviewWindow<R>, pad: f64) -> bool {
+fn take_pending_slot_inside<R: Runtime>(
+    slot_mutex: &std::sync::Mutex<Option<(i32, i32, std::time::Instant)>>,
+    window: &WebviewWindow<R>,
+    pad: f64,
+) -> bool {
     let Some(layout) = island_layout() else { return false };
     let scale = window.scale_factor().unwrap_or(1.0);
     let pad_px = (pad * scale).round() as i32;
 
-    let Ok(mut slot) = mouse_hook::PENDING_CLICK.lock() else {
+    let Ok(mut slot) = slot_mutex.lock() else {
         return false;
     };
     let Some((x, y, at)) = slot.take() else {
@@ -1510,6 +1561,16 @@ fn take_pending_click_inside<R: Runtime>(window: &WebviewWindow<R>, pad: f64) ->
         && x <= layout.x + layout.w + pad_px
         && y >= layout.y - pad_px
         && y <= layout.y + layout.h + pad_px
+}
+
+#[cfg(target_os = "windows")]
+fn take_pending_click_inside<R: Runtime>(window: &WebviewWindow<R>, pad: f64) -> bool {
+    take_pending_slot_inside(&mouse_hook::PENDING_CLICK, window, pad)
+}
+
+#[cfg(target_os = "windows")]
+fn take_pending_right_click_inside<R: Runtime>(window: &WebviewWindow<R>, pad: f64) -> bool {
+    take_pending_slot_inside(&mouse_hook::PENDING_RIGHT_CLICK, window, pad)
 }
 
 #[cfg(target_os = "windows")]
@@ -1600,13 +1661,14 @@ fn is_foreground_fullscreen_cached() -> bool {
 struct IslandInputState {
     over: bool,
     clicked: bool,
+    right_clicked: bool,
     over_peek: bool,
     drag_near: bool,
     fullscreen: bool,
 }
 
 /// 舞台永远点击穿透，输入由该轮询判定。
-/// 点击判定使用鼠标钩子记录的坐标，落在岛矩形内才算点击刘海；
+/// 左键点击打开/关闭完整面板，右键点击弹出双栏实景微卡；
 /// 拖住文件靠近屏幕顶边时返回 drag_near=true，临时开放拖放接收区；
 /// 同时以 400ms 缓存检测前台全屏游戏/视频，供前端自动避让。
 #[tauri::command]
@@ -1616,15 +1678,16 @@ fn poll_island_input<R: Runtime>(app: AppHandle<R>, window: WebviewWindow<R>, pa
     #[cfg(target_os = "windows")]
     {
         let clicked = take_pending_click_inside(&window, pad);
+        let right_clicked = take_pending_right_click_inside(&window, pad);
         let drag_near = is_dragging_near_island(&window);
         let fullscreen = is_foreground_fullscreen_cached();
         sync_fullscreen_shortcut_suspension(&app, fullscreen);
-        IslandInputState { over, clicked, over_peek, drag_near, fullscreen }
+        IslandInputState { over, clicked, right_clicked, over_peek, drag_near, fullscreen }
     }
     #[cfg(not(target_os = "windows"))]
     {
         let _ = app;
-        IslandInputState { over, clicked: false, over_peek, drag_near: false, fullscreen: false }
+        IslandInputState { over, clicked: false, right_clicked: false, over_peek, drag_near: false, fullscreen: false }
     }
 }
 
