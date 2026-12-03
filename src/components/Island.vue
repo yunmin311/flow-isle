@@ -2,6 +2,7 @@
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
 import { emit, emitTo, listen } from "@tauri-apps/api/event";
 import { invoke } from "@tauri-apps/api/core";
+import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { open } from "@tauri-apps/plugin-shell";
 import { emailInboxUrl, formatEmailSourceTag } from "../utils/emailLinks";
 import { isTransientSocialNotification, isRedundantScreenshotToast } from "../utils/notificationSources";
@@ -13,6 +14,7 @@ import { useDockMode } from "../composables/useDockMode";
 import CapsuleIdle from "./CapsuleIdle.vue";
 import DockStrip from "./DockStrip.vue";
 import CapsuleFocus from "./CapsuleFocus.vue";
+import IslandMiniHud from "./IslandMiniHud.vue";
 import NotificationBanner from "./NotificationBanner.vue";
 import SystemPeekBanner from "./SystemPeekBanner.vue";
 import {
@@ -35,7 +37,7 @@ const timer = useTimer();
 const externalNotificationsSilent = useExternalNotificationSilence();
 const { settings, applyExternalSettings } = useSettings();
 const { applyExternalCompanionState } = useCompanion();
-const { dockCollapsed, stripProgress, stripColor, DOCK_STRIP_WINDOW_H } = useDockMode();
+const { dockCollapsed, islandHover, peekHover, stripProgress, stripColor, DOCK_STRIP_WINDOW_H } = useDockMode();
 const showStrip = computed(() => dockCollapsed.value);
 
 let unlisten: (() => void) | null = null;
@@ -44,6 +46,8 @@ let unlistenCompanion: (() => void) | null = null;
 let unlistenPanelMotion: (() => void) | null = null;
 let unlistenRadio: (() => void) | null = null;
 let unlistenTelemetry: (() => void) | null = null;
+let unlistenFileShelf: (() => void) | null = null;
+let unlistenDragDrop: (() => void) | null = null;
 let unlistenNotification: (() => void) | null = null;
 let unlistenSystemNotification: (() => void) | null = null;
 let unlistenScreenshotCaptured: (() => void) | null = null;
@@ -56,6 +60,11 @@ let panelStateTimer: ReturnType<typeof setInterval> | null = null;
 
 const radioPlaying = ref(false);
 const radioStationName = ref<string | null>(null);
+const fileShelfCount = ref(0);
+const fileDragHover = ref(false);
+const miniHudOpen = ref(false);
+let miniHudShowTimer: number | null = null;
+let miniHudHideTimer: number | null = null;
 const unreadCount = ref(0);
 const unreadBadgeMode = computed(() => settings.value.unreadBadgeMode ?? 'off');
 const visibleUnreadCount = computed(() =>
@@ -69,7 +78,7 @@ const focusMissedPeekAllowed = ref(false);
 interface SystemPeekItem {
     key: string;
     external: boolean;
-    kind: 'system' | 'email' | 'email-history' | 'task' | 'focus-missed' | 'screenshot';
+    kind: 'system' | 'email' | 'email-history' | 'task' | 'focus-missed' | 'screenshot' | 'file-stash';
     app: string;
     aumid?: string;
     provider?: string;
@@ -151,15 +160,67 @@ async function reportPeekLayout() {
     }
 }
 
-// 通知横幅出现/消失时上报它自己的矩形；没有横幅就清空，避免旧区域继续拦截点击。
-// 延迟一次是为了等横幅的 leave 动画结束，避免把正在消失的区域继续当成可点击区。
-watch([notificationType, systemPeek, () => settings.value.islandScale], () => {
-    nextTick(reportPeekLayout);
-    window.setTimeout(reportPeekLayout, 260);
-});
-
 // 面板是否打开（用于确保面板可见时舞台始终穿透，不挡住面板顶部按钮）
 const panelOpen = ref(false);
+
+const canShowMiniHud = computed(
+    () =>
+        !panelOpen.value &&
+        !showStrip.value &&
+        !notificationType.value &&
+        !systemPeek.value &&
+        !fileDragHover.value,
+);
+
+const showMiniHud = computed(() => canShowMiniHud.value && miniHudOpen.value);
+
+watch([islandHover, peekHover, canShowMiniHud], ([overIsland, overPeek, allowed]) => {
+    if (!allowed) {
+        if (miniHudShowTimer !== null) {
+            window.clearTimeout(miniHudShowTimer);
+            miniHudShowTimer = null;
+        }
+        if (miniHudHideTimer !== null) {
+            window.clearTimeout(miniHudHideTimer);
+            miniHudHideTimer = null;
+        }
+        miniHudOpen.value = false;
+        return;
+    }
+    if (overIsland || overPeek) {
+        if (miniHudHideTimer !== null) {
+            window.clearTimeout(miniHudHideTimer);
+            miniHudHideTimer = null;
+        }
+        if (!miniHudOpen.value && miniHudShowTimer === null) {
+            miniHudShowTimer = window.setTimeout(() => {
+                miniHudShowTimer = null;
+                if (canShowMiniHud.value && (islandHover.value || peekHover.value)) {
+                    miniHudOpen.value = true;
+                }
+            }, 180);
+        }
+    } else {
+        if (miniHudShowTimer !== null) {
+            window.clearTimeout(miniHudShowTimer);
+            miniHudShowTimer = null;
+        }
+        if (miniHudOpen.value && miniHudHideTimer === null) {
+            miniHudHideTimer = window.setTimeout(() => {
+                miniHudHideTimer = null;
+                if (!islandHover.value && !peekHover.value) {
+                    miniHudOpen.value = false;
+                }
+            }, 240);
+        }
+    }
+});
+
+// 通知横幅或悬停微控制条出现/消失时上报矩形；延迟一次等过渡动画落地。
+watch([notificationType, systemPeek, showMiniHud, fileDragHover, () => settings.value.islandScale], () => {
+    nextTick(reportPeekLayout);
+    window.setTimeout(reportPeekLayout, 240);
+});
 
 // Watch notification visibility and toggle click-through + resize window
 watch([notificationType, systemPeek, panelOpen], () => {
@@ -334,6 +395,43 @@ function enqueueSystemPeek(payload: SystemNotificationPayload) {
     });
 }
 
+function onHudToggleTimer() {
+    void emitTo("panel", "island-timer-control", "toggle").catch(() => {});
+}
+
+function onHudToggleRadio() {
+    void emitTo("panel", "island-radio-control", "toggle").catch(() => {});
+}
+
+async function onHudOpenFiles() {
+    miniHudOpen.value = false;
+    try {
+        await emitTo("panel", "open-clipboard", { tab: "files" });
+    } finally {
+        await invoke("show_panel", { focus: true });
+    }
+}
+
+function onHudOpenPanel() {
+    miniHudOpen.value = false;
+    void invoke("toggle_panel");
+}
+
+function enqueueFileStashPeek(paths: string[]) {
+    if (!paths.length) return;
+    const first = paths[0].split(/[\\/]/).pop() || paths[0];
+    const title = paths.length === 1 ? first : `${first} 等 ${paths.length} 个文件`;
+    pushPeekItem({
+        key: `file-stash-${Date.now()}`,
+        external: false,
+        kind: "file-stash",
+        app: "剪贴板 · 文件",
+        title: `已暂存：${title}`,
+        body: "点击打开剪贴板「文件」栏 · 可一键复制文件直接粘贴",
+        receivedAt: Date.now(),
+    });
+}
+
 function enqueueScreenshotPeek(record: ScreenshotRecord) {
     if (!record?.id || !record.thumbnail) return;
     pushPeekItem({
@@ -483,9 +581,11 @@ async function onSystemPeekOpen() {
     const recordId = item.key;
     closeSystemPeek(true);
 
-    if (item.kind === "screenshot") {
+    if (item.kind === "screenshot" || item.kind === "file-stash") {
         try {
-            await emitTo("panel", "open-clipboard", { tab: "images" });
+            await emitTo("panel", "open-clipboard", {
+                tab: item.kind === "file-stash" ? "files" : "images",
+            });
         } finally {
             await invoke("show_panel", { focus: true });
         }
@@ -807,6 +907,32 @@ onMounted(async () => {
     });
     emit("island-telemetry-request").catch(() => {});
 
+    unlistenFileShelf = await listen<{ count?: number }>("file-shelf-update", ({ payload }) => {
+        fileShelfCount.value = Math.max(0, Number(payload?.count ?? 0));
+    });
+    emit("file-shelf-request").catch(() => {});
+
+    // 灵动岛原生文件拖拽接管：把桌面/文件夹里的文件甩到灵动岛即自动收入剪贴板「文件」栏
+    try {
+        unlistenDragDrop = await getCurrentWebview().onDragDropEvent((event) => {
+            const payload = event.payload;
+            if (payload.type === "enter" || payload.type === "over") {
+                fileDragHover.value = true;
+                miniHudOpen.value = false;
+            } else if (payload.type === "drop") {
+                fileDragHover.value = false;
+                if (payload.paths?.length) {
+                    void emitTo("panel", "stash-dropped-files", { paths: payload.paths }).catch(() => {});
+                    enqueueFileStashPeek(payload.paths);
+                }
+            } else {
+                fileDragHover.value = false;
+            }
+        });
+    } catch {
+        // drag-drop unavailable outside Tauri
+    }
+
     unlistenNotification = await listen<NotificationType>("notification-show", ({ payload }) => {
         notificationType.value = payload;
         if (payload) playNotificationSound();
@@ -856,6 +982,8 @@ onUnmounted(() => {
     if (panelStateTimer !== null) clearInterval(panelStateTimer);
     if (layoutThrottleTimer !== null) window.clearTimeout(layoutThrottleTimer);
     if (layoutSettleTimer !== null) window.clearTimeout(layoutSettleTimer);
+    if (miniHudShowTimer !== null) window.clearTimeout(miniHudShowTimer);
+    if (miniHudHideTimer !== null) window.clearTimeout(miniHudHideTimer);
     layoutObserver?.disconnect();
     clearSystemPeekTimer();
     systemPeekQueue.length = 0;
@@ -866,6 +994,8 @@ onUnmounted(() => {
     unlistenPanelMotion?.();
     unlistenRadio?.();
     unlistenTelemetry?.();
+    unlistenFileShelf?.();
+    unlistenDragDrop?.();
     unlistenNotification?.();
     unlistenSystemNotification?.();
     unlistenScreenshotCaptured?.();
@@ -966,6 +1096,30 @@ onUnmounted(() => {
                 </div>
             </div>
             <div ref="peekRef" class="peek-layer">
+                <Transition name="drop-pocket">
+                    <div
+                        v-if="fileDragHover"
+                        class="island-drop-pocket"
+                        :style="{ '--hud-scale': settings.islandScale ?? 1 }"
+                        role="status"
+                    >
+                        <span class="drop-pocket-star" aria-hidden="true">✦</span>
+                        <span>松手暂存到剪贴板「文件」栏</span>
+                    </div>
+                </Transition>
+                <IslandMiniHud
+                    :visible="showMiniHud"
+                    :scale="settings.islandScale ?? 1"
+                    :phase="timer.phase.value"
+                    :running="timer.running.value"
+                    :has-active-session="Boolean(timer.activeTaskId.value || timer.remaining.value < timer.totalDuration.value)"
+                    :radio-playing="radioPlaying"
+                    :file-count="fileShelfCount"
+                    @toggle-timer="onHudToggleTimer"
+                    @toggle-radio="onHudToggleRadio"
+                    @open-files="onHudOpenFiles"
+                    @open-panel="onHudOpenPanel"
+                />
                 <NotificationBanner
                     :type="notificationType"
                     :scale="settings.islandScale ?? 1"
@@ -1074,6 +1228,39 @@ onUnmounted(() => {
     flex-direction: column;
     align-items: center;
     gap: 6px;
+}
+
+.island-drop-pocket {
+    display: inline-flex;
+    align-items: center;
+    gap: calc(6px * var(--hud-scale, 1));
+    padding: calc(6px * var(--hud-scale, 1)) calc(14px * var(--hud-scale, 1));
+    border-radius: 999px;
+    background: var(--v2-accent);
+    color: var(--v2-on-accent);
+    border: 1px solid color-mix(in srgb, var(--v2-accent) 60%, var(--panel-shell-border));
+    box-shadow: var(--island-shell-edge);
+    font-size: calc(11.5px * var(--hud-scale, 1));
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.drop-pocket-star {
+    font-size: calc(11px * var(--hud-scale, 1));
+}
+
+.drop-pocket-enter-active {
+    transition: opacity 160ms ease, transform 220ms cubic-bezier(0.2, 1.18, 0.34, 1);
+}
+
+.drop-pocket-leave-active {
+    transition: opacity 120ms ease, transform 140ms ease;
+}
+
+.drop-pocket-enter-from,
+.drop-pocket-leave-to {
+    opacity: 0;
+    transform: translate3d(0, -6px, 0) scale(0.94);
 }
 
 .capsule-motion {

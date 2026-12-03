@@ -1,7 +1,9 @@
 <script setup lang="ts">
-import { computed, onUnmounted, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { getCurrentWebview } from '@tauri-apps/api/webview'
 import { useClipboardHistory, type ClipboardItem, type ClipboardItemKind } from '../composables/useClipboardHistory'
 import { useScreenshots } from '../composables/useScreenshots'
+import { useFileShelf, type StashedFileItem } from '../composables/useFileShelf'
 import { formatNotifTime } from '../composables/useNotifications'
 import { useTasks } from '../composables/useTasks'
 import { useMemos } from '../composables/useMemos'
@@ -11,7 +13,7 @@ import { triggerPixelBurstFromEvent, triggerPixelDissolveAtElement } from '../ut
 
 const props = defineProps<{
   searchQuery?: string
-  initialTab?: 'text' | 'images'
+  initialTab?: 'text' | 'images' | 'files'
 }>()
 
 const emit = defineEmits<{
@@ -30,19 +32,70 @@ const {
   clearUnpinned,
 } = useClipboardHistory()
 const { records: screenshotRecords } = useScreenshots()
+const {
+  records: fileRecords,
+  pinnedCount: filePinnedCount,
+  error: fileError,
+  addFilePaths,
+  refreshExistence,
+  copyFile,
+  copyFilePath,
+  openFile,
+  revealFile,
+  togglePin: toggleFilePin,
+  removeItem: removeFileItem,
+  clearUnpinned: clearUnpinnedFiles,
+  formatFileSize,
+  fileBadgeLabel,
+} = useFileShelf()
 const { addTask } = useTasks()
 const { addMemo, updateMemo } = useMemos()
 
-const activeTab = ref<'text' | 'images'>(props.initialTab ?? 'text')
+const activeTab = ref<'text' | 'images' | 'files'>(props.initialTab ?? 'text')
 watch(() => props.initialTab, (tab) => {
-  if (tab === 'text' || tab === 'images') activeTab.value = tab
+  if (tab === 'text' || tab === 'images' || tab === 'files') activeTab.value = tab
 })
+watch(activeTab, (tab) => {
+  if (tab === 'files') void refreshExistence()
+})
+const activeTabIndex = computed(() => (activeTab.value === 'images' ? 1 : activeTab.value === 'files' ? 2 : 0))
 const activeFilter = ref<'all' | 'pinned' | ClipboardItemKind>('all')
 const copiedId = ref<string | null>(null)
+const copiedFileId = ref<string | null>(null)
+const fileDropHover = ref(false)
+const confirmingClearFiles = ref(false)
 const status = ref('')
 const confirmingClear = ref(false)
 let statusTimer: number | null = null
 let copiedTimer: number | null = null
+let unlistenPanelDrag: (() => void) | null = null
+
+onMounted(() => {
+  if (typeof window === 'undefined' || !('__TAURI_INTERNALS__' in window)) return
+  getCurrentWebview()
+    .onDragDropEvent((event) => {
+      const payload = event.payload
+      if (payload.type === 'enter' || payload.type === 'over') {
+        fileDropHover.value = true
+      } else if (payload.type === 'drop') {
+        fileDropHover.value = false
+        if (payload.paths?.length) {
+          void addFilePaths(payload.paths).then((added) => {
+            if (added.length > 0) {
+              activeTab.value = 'files'
+              setStatus(`已暂存 ${added.length} 个文件`)
+            }
+          })
+        }
+      } else {
+        fileDropHover.value = false
+      }
+    })
+    .then((fn) => {
+      unlistenPanelDrag = fn
+    })
+    .catch(() => {})
+})
 
 function setStatus(msg: string) {
   if (statusTimer !== null) window.clearTimeout(statusTimer)
@@ -58,9 +111,59 @@ function setStatus(msg: string) {
 onUnmounted(() => {
   if (statusTimer !== null) window.clearTimeout(statusTimer)
   if (copiedTimer !== null) window.clearTimeout(copiedTimer)
+  unlistenPanelDrag?.()
 })
 
 const unpinnedCount = computed(() => records.value.length - pinnedCount.value)
+const unpinnedFileCount = computed(() => fileRecords.value.length - filePinnedCount.value)
+
+const filteredFiles = computed(() => {
+  const q = (props.searchQuery ?? '').trim().toLowerCase()
+  if (!q) return fileRecords.value
+  return fileRecords.value.filter(
+    f => f.name.toLowerCase().includes(q) || f.path.toLowerCase().includes(q) || f.ext.toLowerCase().includes(q),
+  )
+})
+
+async function handleCopyFile(item: StashedFileItem, event?: MouseEvent) {
+  const ok = await copyFile(item.id)
+  if (!ok) {
+    setStatus('复制失败，请检查文件是否仍存在')
+    return
+  }
+  triggerPixelBurstFromEvent(event, 'accent', 6)
+  copiedFileId.value = item.id
+  setStatus('已复制文件 · 可直接 Ctrl+V 粘贴到微信/浏览器')
+  if (copiedTimer !== null) window.clearTimeout(copiedTimer)
+  copiedTimer = window.setTimeout(() => {
+    copiedFileId.value = null
+    copiedTimer = null
+  }, 1600)
+}
+
+async function handleCopyFilePath(item: StashedFileItem, event?: MouseEvent) {
+  const ok = await copyFilePath(item.id)
+  if (ok) {
+    triggerPixelBurstFromEvent(event, 'accent', 4)
+    setStatus('已复制文件路径')
+  }
+}
+
+async function handleOpenFile(item: StashedFileItem) {
+  const ok = await openFile(item.id)
+  if (!ok) setStatus('无法打开该文件')
+}
+
+async function handleRevealFile(item: StashedFileItem) {
+  const ok = await revealFile(item.id)
+  if (!ok) setStatus('无法在资源管理器中定位')
+}
+
+async function handleClearUnpinnedFiles() {
+  confirmingClearFiles.value = false
+  await clearUnpinnedFiles()
+  setStatus('已清空未置顶文件引用')
+}
 
 const filteredRecords = computed(() => {
   const q = (props.searchQuery ?? '').trim().toLowerCase()
@@ -137,7 +240,7 @@ async function handleClearUnpinned() {
   <div class="clipboard-page">
     <div class="clip-top-bar">
       <BackButton @click="emit('back')" />
-      <div class="clip-tabs" role="tablist" aria-label="剪贴板分类" :style="{ '--seg-index': activeTab === 'images' ? 1 : 0 }">
+      <div class="clip-tabs" role="tablist" aria-label="剪贴板分类" :style="{ '--seg-count': 3, '--seg-index': activeTabIndex }">
         <span class="clip-tab-thumb" aria-hidden="true" />
         <button
           type="button"
@@ -160,6 +263,17 @@ async function handleClearUnpinned() {
         >
           <span>截图</span>
           <span class="tab-badge">{{ screenshotRecords.length }}</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          class="clip-tab-btn"
+          :class="{ active: activeTab === 'files' }"
+          :aria-selected="activeTab === 'files'"
+          @click="activeTab = 'files'"
+        >
+          <span>文件</span>
+          <span class="tab-badge">{{ fileRecords.length }}</span>
         </button>
       </div>
       <span v-if="status" class="clip-status-pill" role="status">{{ status }}</span>
@@ -260,8 +374,101 @@ async function handleClearUnpinned() {
       </TransitionGroup>
     </div>
 
-    <div v-else class="clip-body">
+    <div v-else-if="activeTab === 'images'" class="clip-body">
       <ScreenshotShelf />
+    </div>
+
+    <div v-else class="clip-body">
+      <div class="file-drop-banner" :class="{ hovering: fileDropHover }">
+        <div class="file-drop-copy">
+          <strong>{{ fileDropHover ? '松手立即暂存文件' : '拖文件到灵动岛或此处暂存' }}</strong>
+          <span>仅保存本机路径引用（不占额外内存）· 点击「复制文件」即可直接 Ctrl+V 发给微信 / 浏览器</span>
+        </div>
+        <button
+          type="button"
+          class="clip-clear-btn"
+          :disabled="unpinnedFileCount === 0"
+          @click="confirmingClearFiles = !confirmingClearFiles"
+        >
+          清空未置顶
+        </button>
+      </div>
+
+      <div v-if="confirmingClearFiles" class="clip-confirm-bar">
+        <span>清空 {{ unpinnedFileCount }} 条未置顶文件引用？（不会删除原文件）</span>
+        <div class="clip-confirm-actions">
+          <button type="button" class="danger-btn" @click="handleClearUnpinnedFiles">确认</button>
+          <button type="button" @click="confirmingClearFiles = false">取消</button>
+        </div>
+      </div>
+
+      <p v-if="fileError" class="clip-error" role="alert">{{ fileError }}</p>
+
+      <div v-if="filteredFiles.length === 0" class="clip-empty">
+        <p class="clip-empty-title">
+          {{ (searchQuery ?? '').trim() ? '没有匹配的暂存文件' : '还没有暂存文件' }}
+        </p>
+        <p class="clip-empty-sub">从桌面或文件夹把任意文件拖到顶部灵动岛，即可自动收入这里</p>
+      </div>
+
+      <TransitionGroup
+        v-else
+        name="clip-vanish"
+        tag="div"
+        class="clip-list"
+        @before-leave="el => triggerPixelDissolveAtElement(el, 'accent')"
+      >
+        <article
+          v-for="item in filteredFiles"
+          :key="item.id"
+          class="clip-card file-card"
+          :class="{ pinned: item.pinned, copied: copiedFileId === item.id, missing: !item.exists }"
+        >
+          <button
+            type="button"
+            class="clip-card-main file-card-main"
+            :title="item.path"
+            @click="handleCopyFile(item, $event)"
+          >
+            <div class="file-row-head">
+              <span class="file-ext-badge" :class="{ 'is-dir': item.isDir }">
+                {{ fileBadgeLabel(item.ext, item.isDir) }}
+              </span>
+              <div class="file-title-col">
+                <div class="file-name-line">
+                  <span class="file-name">{{ item.name }}</span>
+                  <span v-if="item.pinned" class="clip-pin-tag">已置顶</span>
+                  <span v-if="!item.exists" class="file-missing-tag">已移动</span>
+                </div>
+                <div class="file-sub-line">
+                  <span>{{ formatFileSize(item.size, item.isDir) }}</span>
+                  <span>·</span>
+                  <span class="file-path-snip">{{ item.path }}</span>
+                  <time class="clip-time">{{ formatNotifTime(item.time) }}</time>
+                </div>
+              </div>
+            </div>
+          </button>
+
+          <div class="clip-actions">
+            <button
+              type="button"
+              class="clip-act primary"
+              :disabled="!item.exists"
+              @click="handleCopyFile(item, $event)"
+            >
+              {{ copiedFileId === item.id ? '已复制 ✓' : '复制文件' }}
+            </button>
+            <button type="button" class="clip-act" :disabled="!item.exists" @click="handleOpenFile(item)">打开</button>
+            <button type="button" class="clip-act" :disabled="!item.exists" @click="handleRevealFile(item)">定位</button>
+            <button type="button" class="clip-act" @click="handleCopyFilePath(item, $event)">路径</button>
+            <button type="button" class="clip-act" :class="{ active: item.pinned }" @click="toggleFilePin(item.id)">
+              {{ item.pinned ? '取消置顶' : '置顶' }}
+            </button>
+            <button type="button" class="clip-act subtle" aria-label="移除" @click="removeFileItem(item.id)">移除</button>
+          </div>
+        </article>
+      </TransitionGroup>
     </div>
   </div>
 </template>
@@ -294,7 +501,7 @@ async function handleClearUnpinned() {
   flex: 1;
   min-width: 0;
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(var(--seg-count, 3), minmax(0, 1fr));
   padding: 2px;
   border-radius: 10px;
   background: var(--ui-well);
@@ -306,7 +513,7 @@ async function handleClearUnpinned() {
   top: 2px;
   bottom: 2px;
   left: 2px;
-  width: calc((100% - 4px) / 2);
+  width: calc((100% - 4px) / var(--seg-count, 3));
   border-radius: 8px;
   background: var(--v2-surface);
   border: 1px solid color-mix(in srgb, var(--v2-accent) 22%, var(--v2-line));
@@ -587,6 +794,133 @@ async function handleClearUnpinned() {
   margin: 0;
   font-size: 10.5px;
   color: var(--v2-muted);
+}
+
+.file-drop-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 11px;
+  border-radius: 11px;
+  border: 1px dashed var(--v2-line);
+  background: var(--v2-surface);
+  transition: border-color 160ms ease, background-color 160ms ease;
+}
+
+.file-drop-banner.hovering {
+  border-color: var(--v2-accent);
+  background: var(--v2-accent-soft);
+}
+
+.file-drop-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.file-drop-copy strong {
+  font-size: 11.5px;
+  font-weight: 650;
+  color: var(--v2-ink);
+}
+
+.file-drop-copy span {
+  font-size: 10px;
+  color: var(--v2-muted);
+  line-height: 1.4;
+}
+
+.file-card.missing {
+  opacity: 0.62;
+}
+
+.file-row-head {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+
+.file-ext-badge {
+  width: 34px;
+  height: 30px;
+  border-radius: 7px;
+  background: var(--v2-accent-soft);
+  border: 1px solid color-mix(in srgb, var(--v2-accent) 26%, transparent);
+  color: var(--v2-accent);
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.file-ext-badge.is-dir {
+  background: color-mix(in srgb, var(--v2-break) 15%, transparent);
+  border-color: color-mix(in srgb, var(--v2-break) 28%, transparent);
+  color: var(--v2-break);
+}
+
+.file-title-col {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.file-name-line {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+
+.file-name {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--v2-ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.file-missing-tag {
+  padding: 0 5px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--v2-danger) 14%, transparent);
+  color: var(--v2-danger);
+  font-size: 9.5px;
+  font-weight: 600;
+  flex-shrink: 0;
+}
+
+.file-sub-line {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 10px;
+  color: var(--v2-muted);
+  min-width: 0;
+}
+
+.file-path-snip {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+}
+
+.clip-act:disabled {
+  opacity: 0.42;
+  cursor: default;
 }
 
 .clip-list {

@@ -173,6 +173,25 @@ export function useTimerBridge() {
       }
     }).catch(() => {})
 
+    // 灵动岛悬停微控制条：无需打开大面板直接开始/暂停/继续专注
+    listen<string>('island-timer-control', ({ payload }) => {
+      if (payload === 'toggle') {
+        if (timer.running.value) {
+          timer.pause()
+        } else if (timer.activeTaskId.value || timer.remaining.value < timer.totalDuration.value) {
+          timer.resume()
+        } else {
+          const nextTask = tasks.value.find(t => !t.completed && t.priority > 0)
+            ?? tasks.value.find(t => !t.completed)
+          if (nextTask) {
+            timer.start(nextTask.id, nextTask.title)
+          } else {
+            timer.start('quick-focus', '自由专注')
+          }
+        }
+      }
+    }).catch(() => {})
+
     // 即时同步关键状态（开始/暂停/跳过/任务切换/子任务切换/阶段切换）
     watch(
       () => [

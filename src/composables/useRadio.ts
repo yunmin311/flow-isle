@@ -639,6 +639,11 @@ function ensureRadioRequestListener() {
   }).catch(() => {
     radioRequestListening = false
   })
+  void listen<string>('island-radio-control', ({ payload }) => {
+    if (payload === 'toggle') {
+      void toggle()
+    }
+  }).catch(() => {})
 }
 
 watch([radioSettings, customStations], () => {

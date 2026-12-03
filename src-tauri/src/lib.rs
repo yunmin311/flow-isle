@@ -1008,16 +1008,35 @@ fn take_pending_click_inside<R: Runtime>(window: &WebviewWindow<R>, pad: f64) ->
         && y <= layout.y + layout.h + pad_px
 }
 
+#[cfg(target_os = "windows")]
+fn is_dragging_near_island<R: Runtime>(window: &WebviewWindow<R>) -> bool {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON};
+    let lbutton_down = unsafe { (GetAsyncKeyState(VK_LBUTTON.0 as i32) as u16 & 0x8000) != 0 };
+    if !lbutton_down {
+        return false;
+    }
+    let Some(layout) = island_layout() else { return false };
+    let Ok(scale) = window.scale_factor() else { return false };
+    let (mx, my) = mouse_position_raw();
+    let pad_x = (96.0 * scale).round();
+    let pad_bottom = (72.0 * scale).round();
+    mx >= (layout.x as f64) - pad_x
+        && mx <= (layout.x + layout.w) as f64 + pad_x
+        && my >= 0.0
+        && my <= (layout.y + layout.h) as f64 + pad_bottom
+}
+
 #[derive(serde::Serialize)]
 struct IslandInputState {
     over: bool,
     clicked: bool,
     over_peek: bool,
+    drag_near: bool,
 }
 
 /// 舞台永远点击穿透，输入由该轮询判定。
 /// 点击判定使用鼠标钩子记录的坐标，落在岛矩形内才算点击刘海；
-/// 其他平台只用悬停判定（点击交给系统原生命中）。
+/// 拖住文件靠近屏幕顶边时返回 drag_near=true，临时开放拖放接收区。
 #[tauri::command]
 fn poll_island_input<R: Runtime>(window: WebviewWindow<R>, pad: f64) -> IslandInputState {
     let over = is_mouse_over_island_inner(&window, pad);
@@ -1025,11 +1044,12 @@ fn poll_island_input<R: Runtime>(window: WebviewWindow<R>, pad: f64) -> IslandIn
     #[cfg(target_os = "windows")]
     {
         let clicked = take_pending_click_inside(&window, pad);
-        IslandInputState { over, clicked, over_peek }
+        let drag_near = is_dragging_near_island(&window);
+        IslandInputState { over, clicked, over_peek, drag_near }
     }
     #[cfg(not(target_os = "windows"))]
     {
-        IslandInputState { over, clicked: false, over_peek }
+        IslandInputState { over, clicked: false, over_peek, drag_near: false }
     }
 }
 
@@ -2737,6 +2757,10 @@ pub fn run() {
             screenshot_clipboard::clipboard_image_state,
             screenshot_clipboard::copy_clipboard_text,
             screenshot_clipboard::copy_screenshot_image,
+            screenshot_clipboard::inspect_file_paths,
+            screenshot_clipboard::copy_files_to_clipboard,
+            screenshot_clipboard::reveal_file_in_explorer,
+            screenshot_clipboard::open_stashed_file,
             screenshot_clipboard::start_clipboard_watch,
             set_click_through,
             set_island_layout,

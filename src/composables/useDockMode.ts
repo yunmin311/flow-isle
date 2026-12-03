@@ -10,7 +10,9 @@ export const DOCK_STRIP_WINDOW_H = 12
 
 const dockExpanded = ref(false)
 const panelVisible = ref(false)
+const islandHover = ref(false)
 const peekHover = ref(false)
+const dragNear = ref(false)
 let pollTimer: ReturnType<typeof setInterval> | null = null
 let collapseTimer: ReturnType<typeof setTimeout> | null = null
 let watchInstalled = false
@@ -26,9 +28,9 @@ export function useDockMode() {
   // 常驻模式同样需要输入轮询：舞台永远点击穿透，点击只能靠 Rust 判定
   const interactiveMode = computed(() => !hiddenMode.value)
 
-  // 通知 / alert 时展开成胶囊；面板打开不再强制展开，保留 idle 的刘海层
+  // 通知 / alert / 拖文件靠近灵动岛时展开成胶囊；面板打开不再强制展开，保留 idle 的刘海层
   const forceExpanded = computed(
-    () => notificationVisible.value || state.value === 'alert'
+    () => notificationVisible.value || state.value === 'alert' || (dragNear.value && !panelVisible.value)
   )
 
   const dockCollapsed = computed(
@@ -55,14 +57,18 @@ let pollInFlight = false
   async function pollOnce() {
     if (pollInFlight) return
     if (!interactiveMode.value) {
+      islandHover.value = false
       peekHover.value = false
+      dragNear.value = false
       if (dockExpanded.value) dockExpanded.value = false
       return
     }
     pollInFlight = true
     try {
-      const input = await invoke<{ over: boolean; clicked: boolean; over_peek: boolean }>('poll_island_input', { pad: 2 })
+      const input = await invoke<{ over: boolean; clicked: boolean; over_peek: boolean; drag_near?: boolean }>('poll_island_input', { pad: 2 })
+      islandHover.value = input.over
       peekHover.value = input.over_peek
+      dragNear.value = Boolean(input.drag_near)
       if ((input.over || input.clicked) && state.value === 'alert') {
         window.dispatchEvent(new MouseEvent('mousemove'))
       }
@@ -82,7 +88,7 @@ let pollInFlight = false
       }
       // 悬停展开只属于边缘停靠模式；常驻胶囊始终完整显示
       if (!dockMode.value) return
-      const over = input.over
+      const over = input.over || input.over_peek
       if (over) {
         if (collapseTimer !== null) {
           clearTimeout(collapseTimer)
@@ -145,9 +151,11 @@ let pollInFlight = false
     // 舞台默认点击穿透；只有鼠标真正悬停在通知横幅上时才接收点击，
     // 避免 500×160 的整块舞台挡住横幅周围的桌面。
     // 面板打开时必须继续穿透，否则舞台顶部会盖住面板的核心专注区按钮。
+    // 舞台默认点击穿透；仅在鼠标悬停在通知横幅/微控制条，或正拖着文件靠近灵动岛时接收鼠标/拖放事件
     watchEffect(() => {
       if (hiddenMode.value) return
-      const ignore = !peekHover.value || panelVisible.value
+      const shouldAcceptInput = (peekHover.value || dragNear.value) && !panelVisible.value
+      const ignore = !shouldAcceptInput
       if (ignore === lastClickThrough) return
       lastClickThrough = ignore
       void invoke('set_click_through', { ignore })
@@ -183,6 +191,9 @@ let pollInFlight = false
     dockExpanded,
     dockCollapsed,
     forceExpanded,
+    islandHover,
+    peekHover,
+    dragNear,
     stripProgress,
     stripColor,
     DOCK_STRIP_WINDOW_H,

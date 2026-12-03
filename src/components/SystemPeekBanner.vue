@@ -5,7 +5,7 @@ import type { ToastAction } from '../composables/useNotifications'
 const props = defineProps<{
   data: {
     key: string
-    kind?: 'system' | 'email' | 'email-history' | 'task' | 'focus-missed' | 'screenshot'
+    kind?: 'system' | 'email' | 'email-history' | 'task' | 'focus-missed' | 'screenshot' | 'file-stash'
     app: string
     title: string
     body: string
@@ -19,6 +19,7 @@ const props = defineProps<{
 const emit = defineEmits<{ open: []; action: [action: ToastAction]; hold: []; resume: [] }>()
 
 const openHint = computed(() => {
+  if (props.data?.kind === 'file-stash') return '打开剪贴板「文件」栏'
   if (props.data?.kind === 'screenshot') return '查看通知中心的截图记录'
   if (props.data?.kind === 'focus-missed') return '查看专注期间错过的通知'
   if (props.data?.kind === 'email-history') return '查看补收邮件'

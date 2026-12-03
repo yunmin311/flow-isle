@@ -9,6 +9,7 @@ import { useSettings } from '../composables/useSettings'
 import { useNotifications } from '../composables/useNotifications'
 import { startScreenshotCollection } from '../composables/useScreenshots'
 import { startClipboardHistory } from '../composables/useClipboardHistory'
+import { startFileShelf } from '../composables/useFileShelf'
 import { useTaskReminders } from '../composables/useTaskReminders'
 import { useTasks, isTaskDoneOnDate, todayString } from '../composables/useTasks'
 import { useMemos } from '../composables/useMemos'
@@ -47,6 +48,7 @@ const { settings } = useSettings()
 const { unreadCount } = useNotifications()
 void startScreenshotCollection()
 void startClipboardHistory()
+void startFileShelf()
 // 每日任务 repeatTime 到点提醒
 useTaskReminders()
 const { tasks } = useTasks()
@@ -256,7 +258,7 @@ const todoInitialTab = ref<string | undefined>(undefined)
 const todoSearchQuery = ref('')
 const memoSearchQuery = ref('')
 const clipboardSearchQuery = ref('')
-const clipboardInitialTab = ref<'text' | 'images'>('text')
+const clipboardInitialTab = ref<'text' | 'images' | 'files'>('text')
 const todoActiveTabLabel = ref('')
 const cachedPanelViews = ['TaskArea', 'TodoPage', 'SettingsPage', 'MemoPage', 'StatsPage', 'RadioPage', 'NotificationsPage', 'ClipboardPage']
 
@@ -595,8 +597,8 @@ onMounted(async () => {
       openNotificationDestination('todo')
     }
   })
-  unlistenOpenClipboard = await listen<{ tab?: 'text' | 'images' }>('open-clipboard', ({ payload }) => {
-    clipboardInitialTab.value = payload?.tab === 'images' ? 'images' : 'text'
+  unlistenOpenClipboard = await listen<{ tab?: 'text' | 'images' | 'files' }>('open-clipboard', ({ payload }) => {
+    clipboardInitialTab.value = payload?.tab === 'images' ? 'images' : payload?.tab === 'files' ? 'files' : 'text'
     navigateTo('clipboard')
   })
   await invoke('set_click_through', { ignore: false }).catch(() => {})
