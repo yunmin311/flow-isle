@@ -539,10 +539,10 @@ async function handleClearUnpinned() {
   padding: 0 4px;
   border: 0;
   background: transparent;
-  color: var(--v2-muted);
+  color: var(--v2-secondary);
   font-family: inherit;
-  font-size: 11.5px;
-  font-weight: 500;
+  font-size: 12px;
+  font-weight: 550;
   white-space: nowrap;
   cursor: pointer;
   border-radius: 7px;
@@ -564,8 +564,8 @@ async function handleClearUnpinned() {
   height: 15px;
   border-radius: 5px;
   background: var(--ui-well);
-  color: var(--v2-muted);
-  font-size: 10px;
+  color: var(--v2-secondary);
+  font-size: 10.5px;
   font-weight: 600;
   line-height: 15px;
   font-variant-numeric: tabular-nums;
@@ -693,7 +693,7 @@ async function handleClearUnpinned() {
 }
 
 .clip-clear-btn {
-  padding: 3px 9px;
+  padding: 4px 10px;
   border-radius: 7px;
   white-space: nowrap;
   flex-shrink: 0;
@@ -701,7 +701,8 @@ async function handleClearUnpinned() {
   background: var(--ui-well);
   color: var(--v2-secondary);
   font-family: inherit;
-  font-size: 10.5px;
+  font-size: 11px;
+  font-weight: 550;
   cursor: pointer;
   transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
 }
@@ -728,14 +729,14 @@ async function handleClearUnpinned() {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 3px 9px;
+  padding: 3px 10px;
   border-radius: 7px;
-  border: 1px solid var(--v2-line-soft);
+  border: 1px solid var(--v2-line);
   background: var(--ui-well);
   color: var(--v2-secondary);
   font-family: inherit;
-  font-size: 11px;
-  font-weight: 500;
+  font-size: 11.5px;
+  font-weight: 550;
   cursor: pointer;
   transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
 }
@@ -1079,15 +1080,17 @@ async function handleClearUnpinned() {
 }
 
 .clip-act {
-  padding: 2px 7px;
-  min-height: 22px;
+  padding: 2px 8px;
+  min-height: 23px;
   border-radius: 6px;
-  border: 1px solid var(--v2-line-soft);
+  border: 1px solid var(--v2-line);
   background: var(--ui-well);
-  color: var(--v2-secondary);
+  color: var(--v2-ink);
   font-family: inherit;
-  font-size: 10.5px;
-  font-weight: 500;
+  font-size: 11px;
+  font-weight: 550;
+  white-space: nowrap;
+  flex-shrink: 0;
   cursor: pointer;
   transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
 }
@@ -1095,14 +1098,14 @@ async function handleClearUnpinned() {
 .clip-act:hover {
   background: var(--ui-hover);
   color: var(--v2-ink);
-  border-color: var(--v2-line);
+  border-color: color-mix(in srgb, var(--v2-accent) 34%, var(--v2-line));
 }
 
 .clip-act.primary {
   background: var(--v2-accent-soft);
-  border-color: color-mix(in srgb, var(--v2-accent) 28%, transparent);
+  border-color: color-mix(in srgb, var(--v2-accent) 36%, transparent);
   color: var(--v2-accent);
-  font-weight: 600;
+  font-weight: 650;
 }
 
 .clip-act.primary:hover {
@@ -1112,12 +1115,12 @@ async function handleClearUnpinned() {
 
 .clip-act.active {
   color: var(--v2-accent);
-  border-color: color-mix(in srgb, var(--v2-accent) 32%, transparent);
+  border-color: color-mix(in srgb, var(--v2-accent) 36%, transparent);
 }
 
 .clip-act.subtle {
   margin-left: auto;
-  color: var(--v2-muted);
+  color: var(--v2-secondary);
 }
 
 .clip-act.subtle:hover {

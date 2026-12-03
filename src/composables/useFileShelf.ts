@@ -293,6 +293,13 @@ export function startFileShelf() {
     listen('file-shelf-request', () => {
       broadcastCount()
     }).catch(() => {})
+
+    listen('island-copy-latest-file', async () => {
+      const latest = records.value[0]
+      if (!latest) return
+      const ok = await copyFile(latest.id)
+      emit('island-file-copied', { ok, name: latest.name }).catch(() => {})
+    }).catch(() => {})
   })()
   return ready
 }

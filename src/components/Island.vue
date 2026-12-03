@@ -36,8 +36,16 @@ const { state, setState, setNotificationVisible } = useIslandState();
 const timer = useTimer();
 const externalNotificationsSilent = useExternalNotificationSilence();
 const { settings, applyExternalSettings } = useSettings();
-const { applyExternalCompanionState } = useCompanion();
-const { dockCollapsed, islandHover, peekHover, stripProgress, stripColor, DOCK_STRIP_WINDOW_H } = useDockMode();
+const { selectedCompanion, applyExternalCompanionState } = useCompanion();
+const {
+    dockCollapsed,
+    islandHover,
+    dragNear,
+    setIslandInteractive,
+    stripProgress,
+    stripColor,
+    DOCK_STRIP_WINDOW_H,
+} = useDockMode();
 const showStrip = computed(() => dockCollapsed.value);
 
 let unlisten: (() => void) | null = null;
@@ -47,6 +55,7 @@ let unlistenPanelMotion: (() => void) | null = null;
 let unlistenRadio: (() => void) | null = null;
 let unlistenTelemetry: (() => void) | null = null;
 let unlistenFileShelf: (() => void) | null = null;
+let unlistenFileCopied: (() => void) | null = null;
 let unlistenDragDrop: (() => void) | null = null;
 let unlistenNotification: (() => void) | null = null;
 let unlistenSystemNotification: (() => void) | null = null;
@@ -61,8 +70,20 @@ let panelStateTimer: ReturnType<typeof setInterval> | null = null;
 const radioPlaying = ref(false);
 const radioStationName = ref<string | null>(null);
 const fileShelfCount = ref(0);
+const fileShelfLatestName = ref<string | null>(null);
+const hudFileCopied = ref(false);
+let hudFileCopiedTimer: number | null = null;
+
+// 4-stage magnetic file drop states
 const fileDragHover = ref(false);
+const dropAbsorbing = ref(false);
+const dropSettledLabel = ref<string | null>(null);
+let dropAbsorbTimer: number | null = null;
+let dropSettledTimer: number | null = null;
+
+// Single-surface hover morph mini-panel state
 const miniHudOpen = ref(false);
+const domPointerInside = ref(false);
 let miniHudShowTimer: number | null = null;
 let miniHudHideTimer: number | null = null;
 const unreadCount = ref(0);
@@ -163,18 +184,27 @@ async function reportPeekLayout() {
 // 面板是否打开（用于确保面板可见时舞台始终穿透，不挡住面板顶部按钮）
 const panelOpen = ref(false);
 
+// Stage 1: 拖着文件靠近屏幕顶部区域时的磁吸预热态
+const dragApproach = computed(
+    () => dragNear.value && !fileDragHover.value && !panelOpen.value && !showStrip.value,
+);
+
 const canShowMiniHud = computed(
     () =>
         !panelOpen.value &&
         !showStrip.value &&
         !notificationType.value &&
         !systemPeek.value &&
-        !fileDragHover.value,
+        !fileDragHover.value &&
+        !dragApproach.value &&
+        !dropAbsorbing.value &&
+        !dropSettledLabel.value,
 );
 
-const showMiniHud = computed(() => canShowMiniHud.value && miniHudOpen.value);
+const showHoverMorph = computed(() => canShowMiniHud.value && miniHudOpen.value);
+const hoverPointerActive = computed(() => islandHover.value || domPointerInside.value);
 
-watch([islandHover, peekHover, canShowMiniHud], ([overIsland, overPeek, allowed]) => {
+watch([hoverPointerActive, canShowMiniHud], ([over, allowed]) => {
     if (!allowed) {
         if (miniHudShowTimer !== null) {
             window.clearTimeout(miniHudShowTimer);
@@ -185,9 +215,10 @@ watch([islandHover, peekHover, canShowMiniHud], ([overIsland, overPeek, allowed]
             miniHudHideTimer = null;
         }
         miniHudOpen.value = false;
+        domPointerInside.value = false;
         return;
     }
-    if (overIsland || overPeek) {
+    if (over) {
         if (miniHudHideTimer !== null) {
             window.clearTimeout(miniHudHideTimer);
             miniHudHideTimer = null;
@@ -195,10 +226,10 @@ watch([islandHover, peekHover, canShowMiniHud], ([overIsland, overPeek, allowed]
         if (!miniHudOpen.value && miniHudShowTimer === null) {
             miniHudShowTimer = window.setTimeout(() => {
                 miniHudShowTimer = null;
-                if (canShowMiniHud.value && (islandHover.value || peekHover.value)) {
+                if (canShowMiniHud.value && hoverPointerActive.value) {
                     miniHudOpen.value = true;
                 }
-            }, 180);
+            }, 160);
         }
     } else {
         if (miniHudShowTimer !== null) {
@@ -208,16 +239,26 @@ watch([islandHover, peekHover, canShowMiniHud], ([overIsland, overPeek, allowed]
         if (miniHudOpen.value && miniHudHideTimer === null) {
             miniHudHideTimer = window.setTimeout(() => {
                 miniHudHideTimer = null;
-                if (!islandHover.value && !peekHover.value) {
+                if (!hoverPointerActive.value) {
                     miniHudOpen.value = false;
                 }
-            }, 240);
+            }, 210);
         }
     }
 });
 
-// 通知横幅或悬停微控制条出现/消失时上报矩形；延迟一次等过渡动画落地。
-watch([notificationType, systemPeek, showMiniHud, fileDragHover, () => settings.value.islandScale], () => {
+// 单体形变展开或暂存回执期间：临时关闭点击穿透 & 交出 Rust 左键钩子，让微控条按钮原生精准点击
+watch(
+    [showHoverMorph, dropSettledLabel, panelOpen],
+    ([morphOn, settled, panel]) => {
+        const interactive = !panel && (morphOn || Boolean(settled));
+        setIslandInteractive(interactive);
+    },
+    { immediate: true },
+);
+
+// 通知横幅出现/消失时上报矩形；延迟一次等过渡动画落地。
+watch([notificationType, systemPeek, () => settings.value.islandScale], () => {
     nextTick(reportPeekLayout);
     window.setTimeout(reportPeekLayout, 240);
 });
@@ -253,16 +294,38 @@ watch(panelOpen, (open) => {
     }
 });
 
-// 悬停展开后的胶囊：点击打开专注清单
+// 悬停展开后的胶囊：点击顶栏打开专注清单；若处于文件暂存回执态则直达「文件」栏
 function onCapsuleClick() {
     if (showStrip.value) return;
+    if (dropSettledLabel.value) {
+        void onDropSettledClick();
+        return;
+    }
+    miniHudOpen.value = false;
+    domPointerInside.value = false;
+    setIslandInteractive(false);
     void invoke("toggle_panel");
 }
 
-// 形变 / 缩放 / 通知后上报新矩形
-watch([showStrip, () => activeBaseWidth.value, notificationType, systemPeek, () => settings.value.islandScale], () => {
-    nextTick(reportLayout);
-});
+// 形变 / 缩放 / 通知后上报新矩形（含单体展开、文件口袋、回执态）
+watch(
+    [
+        showStrip,
+        () => activeBaseWidth.value,
+        showHoverMorph,
+        fileDragHover,
+        dragApproach,
+        dropSettledLabel,
+        notificationType,
+        systemPeek,
+        () => settings.value.islandScale,
+    ],
+    () => {
+        nextTick(reportLayout);
+        window.setTimeout(reportLayout, 190);
+        window.setTimeout(reportLayout, 360);
+    },
+);
 
 function playNotificationSound() {
     if (!settings.value.notificationSound) return;
@@ -399,12 +462,22 @@ function onHudToggleTimer() {
     void emitTo("panel", "island-timer-control", "toggle").catch(() => {});
 }
 
+function onHudSkipTimer() {
+    void emitTo("panel", "island-timer-control", "skip").catch(() => {});
+}
+
 function onHudToggleRadio() {
     void emitTo("panel", "island-radio-control", "toggle").catch(() => {});
 }
 
+function onHudCopyLatestFile() {
+    void emitTo("panel", "island-copy-latest-file").catch(() => {});
+}
+
 async function onHudOpenFiles() {
     miniHudOpen.value = false;
+    domPointerInside.value = false;
+    setIslandInteractive(false);
     try {
         await emitTo("panel", "open-clipboard", { tab: "files" });
     } finally {
@@ -414,22 +487,46 @@ async function onHudOpenFiles() {
 
 function onHudOpenPanel() {
     miniHudOpen.value = false;
+    domPointerInside.value = false;
+    setIslandInteractive(false);
     void invoke("toggle_panel");
 }
 
-function enqueueFileStashPeek(paths: string[]) {
+function triggerDropAbsorb(paths: string[]) {
     if (!paths.length) return;
     const first = paths[0].split(/[\\/]/).pop() || paths[0];
-    const title = paths.length === 1 ? first : `${first} 等 ${paths.length} 个文件`;
-    pushPeekItem({
-        key: `file-stash-${Date.now()}`,
-        external: false,
-        kind: "file-stash",
-        app: "剪贴板 · 文件",
-        title: `已暂存：${title}`,
-        body: "点击打开剪贴板「文件」栏 · 可一键复制文件直接粘贴",
-        receivedAt: Date.now(),
-    });
+    const label = paths.length === 1 ? first : `${first} 等 ${paths.length} 个文件`;
+
+    if (dropAbsorbTimer !== null) window.clearTimeout(dropAbsorbTimer);
+    if (dropSettledTimer !== null) window.clearTimeout(dropSettledTimer);
+
+    // Stage 3: 弹性吸入脉动 + 光波扩散 (420ms)
+    dropAbsorbing.value = true;
+    dropSettledLabel.value = label;
+    dropAbsorbTimer = window.setTimeout(() => {
+        dropAbsorbing.value = false;
+        dropAbsorbTimer = null;
+    }, 440);
+
+    // Stage 4: 岛内 35px 单行回执 (2.8s 后静默归位)
+    dropSettledTimer = window.setTimeout(() => {
+        dropSettledLabel.value = null;
+        dropSettledTimer = null;
+    }, 2800);
+}
+
+async function onDropSettledClick() {
+    if (dropSettledTimer !== null) {
+        window.clearTimeout(dropSettledTimer);
+        dropSettledTimer = null;
+    }
+    dropSettledLabel.value = null;
+    setIslandInteractive(false);
+    try {
+        await emitTo("panel", "open-clipboard", { tab: "files" });
+    } finally {
+        await invoke("show_panel", { focus: true });
+    }
 }
 
 function enqueueScreenshotPeek(record: ScreenshotRecord) {
@@ -712,6 +809,35 @@ const capsuleRadius = computed(() => capsuleHeight.value / 2);
 const NOTCH_WIDTH = 160;
 const notchWidth = computed(() => NOTCH_WIDTH * (settings.value.islandScale ?? 1));
 
+// 单体物理形变目标尺寸（悬停一体卡片 / 四段磁吸文件口袋 / 内联回执）
+const shellWidth = computed(() => {
+    const scale = settings.value.islandScale ?? 1;
+    if (showStrip.value) return notchWidth.value;
+    if (fileDragHover.value) return 368 * scale;
+    if (showHoverMorph.value) return 382 * scale;
+    if (dragApproach.value) return (activeBaseWidth.value + 22) * scale;
+    if (dropSettledLabel.value) return 348 * scale;
+    return capsuleWidth.value;
+});
+
+const shellHeight = computed(() => {
+    const scale = settings.value.islandScale ?? 1;
+    if (showStrip.value) return DOCK_STRIP_WINDOW_H * scale;
+    if (fileDragHover.value) return 94 * scale;
+    if (showHoverMorph.value) return (BASE_HEIGHT + 45) * scale;
+    if (dragApproach.value) return (BASE_HEIGHT + 7) * scale;
+    return capsuleHeight.value;
+});
+
+const shellBorderRadius = computed(() => {
+    const scale = settings.value.islandScale ?? 1;
+    if (showStrip.value) return "0 0 10px 10px";
+    if (fileDragHover.value) return `${24 * scale}px`;
+    if (showHoverMorph.value) return `${20 * scale}px`;
+    if (dragApproach.value) return `${((BASE_HEIGHT + 7) / 2) * scale}px`;
+    return `${capsuleRadius.value}px`;
+});
+
 const progressScale = computed(() => {
     if (state.value === "idle" || state.value === "alert") return 0;
     const v = timer.progress.value;
@@ -907,23 +1033,35 @@ onMounted(async () => {
     });
     emit("island-telemetry-request").catch(() => {});
 
-    unlistenFileShelf = await listen<{ count?: number }>("file-shelf-update", ({ payload }) => {
+    unlistenFileShelf = await listen<{ count?: number; latestName?: string | null }>("file-shelf-update", ({ payload }) => {
         fileShelfCount.value = Math.max(0, Number(payload?.count ?? 0));
+        fileShelfLatestName.value = payload?.latestName ?? null;
     });
     emit("file-shelf-request").catch(() => {});
 
-    // 灵动岛原生文件拖拽接管：把桌面/文件夹里的文件甩到灵动岛即自动收入剪贴板「文件」栏
+    unlistenFileCopied = await listen<{ ok?: boolean }>("island-file-copied", ({ payload }) => {
+        if (!payload?.ok) return;
+        hudFileCopied.value = true;
+        if (hudFileCopiedTimer !== null) window.clearTimeout(hudFileCopiedTimer);
+        hudFileCopiedTimer = window.setTimeout(() => {
+            hudFileCopied.value = false;
+            hudFileCopiedTimer = null;
+        }, 1600);
+    });
+
+    // 灵动岛四段磁吸文件拖拽接管：预热 → 口袋展开 → 吸入脉动 → 岛内轻量回执
     try {
         unlistenDragDrop = await getCurrentWebview().onDragDropEvent((event) => {
             const payload = event.payload;
             if (payload.type === "enter" || payload.type === "over") {
                 fileDragHover.value = true;
                 miniHudOpen.value = false;
+                domPointerInside.value = false;
             } else if (payload.type === "drop") {
                 fileDragHover.value = false;
                 if (payload.paths?.length) {
                     void emitTo("panel", "stash-dropped-files", { paths: payload.paths }).catch(() => {});
-                    enqueueFileStashPeek(payload.paths);
+                    triggerDropAbsorb(payload.paths);
                 }
             } else {
                 fileDragHover.value = false;
@@ -984,9 +1122,13 @@ onUnmounted(() => {
     if (layoutSettleTimer !== null) window.clearTimeout(layoutSettleTimer);
     if (miniHudShowTimer !== null) window.clearTimeout(miniHudShowTimer);
     if (miniHudHideTimer !== null) window.clearTimeout(miniHudHideTimer);
+    if (hudFileCopiedTimer !== null) window.clearTimeout(hudFileCopiedTimer);
+    if (dropAbsorbTimer !== null) window.clearTimeout(dropAbsorbTimer);
+    if (dropSettledTimer !== null) window.clearTimeout(dropSettledTimer);
     layoutObserver?.disconnect();
     clearSystemPeekTimer();
     systemPeekQueue.length = 0;
+    setIslandInteractive(false);
     void invoke("clear_peek_layout").catch(() => {});
     unlisten?.();
     unlistenSettings?.();
@@ -995,6 +1137,7 @@ onUnmounted(() => {
     unlistenRadio?.();
     unlistenTelemetry?.();
     unlistenFileShelf?.();
+    unlistenFileCopied?.();
     unlistenDragDrop?.();
     unlistenNotification?.();
     unlistenSystemNotification?.();
@@ -1021,12 +1164,15 @@ onUnmounted(() => {
                 :class="{
                     'panel-launching': panelMotionState === 'opening',
                     'panel-receiving': panelMotionState === 'closing',
-                    'animating': panelMotionState !== 'idle',
+                    'is-drop-absorbing': dropAbsorbing,
+                    'animating': panelMotionState !== 'idle' || dropAbsorbing,
                 }"
             >
                 <div
                     ref="shellRef"
                     class="capsule-shell relative flex items-center justify-center"
+                    @mouseenter="domPointerInside = true"
+                    @mouseleave="domPointerInside = false"
                     @click="onCapsuleClick"
                     :class="{
                         'ring-focus':
@@ -1037,15 +1183,19 @@ onUnmounted(() => {
                         'mode-alert': state === 'alert',
                         'has-unread': visibleUnreadCount > 0 && state === 'idle',
                         'strip-mode': showStrip,
+                        'is-hover-morph': showHoverMorph,
+                        'is-drag-approach': dragApproach,
+                        'is-file-pocket': fileDragHover,
+                        'is-drop-settled': Boolean(dropSettledLabel),
                     }"
                     :style="{
                         '--ring-progress': progressScale,
                         '--ring-color': ringColor,
                         '--ring-opacity': timer.running.value ? 1 : 0.35,
                         '--island-scale': settings.islandScale ?? 1,
-                        width: (showStrip ? notchWidth : capsuleWidth) + 'px',
-                        height: (showStrip ? DOCK_STRIP_WINDOW_H * (settings.islandScale ?? 1) : capsuleHeight) + 'px',
-                        borderRadius: (showStrip ? '0 0 10px 10px' : capsuleRadius + 'px'),
+                        width: shellWidth + 'px',
+                        height: shellHeight + 'px',
+                        borderRadius: shellBorderRadius,
                     }"
                 >
                     <Transition name="strip-morph">
@@ -1061,65 +1211,104 @@ onUnmounted(() => {
                     </Transition>
                     <Transition name="capsule-body-morph">
                         <div v-if="!showStrip" class="capsule-body absolute inset-0">
-                            <Transition name="island-phase">
-                                <CapsuleIdle
-                                    v-if="state === 'idle' || state === 'alert'"
-                                    key="idle"
-                                    :radio-playing="radioPlaying"
-                                    :radio-station-name="radioStationName"
-                                    :unread-count="visibleUnreadCount"
-                                    :unread-badge-mode="unreadBadgeMode"
-                                />
-                                <CapsuleFocus
-                                    v-else-if="state === 'focus' || state === 'break'"
-                                    key="focus"
-                                    :radio-playing="radioPlaying"
-                                    :unread-count="visibleUnreadCount"
-                                />
+                            <Transition name="pocket-swap" mode="out-in">
+                                <!-- Stage 2: 磁吸文件口袋（本体直接形变展开） -->
+                                <div v-if="fileDragHover" key="pocket" class="drop-pocket-surface" role="status">
+                                    <svg class="drop-pocket-dash" viewBox="0 0 368 94" preserveAspectRatio="none" aria-hidden="true">
+                                        <rect x="6" y="6" width="356" height="82" rx="18" />
+                                    </svg>
+                                    <div class="drop-pocket-companion">
+                                        <img
+                                            :src="selectedCompanion.sitUrl"
+                                            :alt="selectedCompanion.name"
+                                            class="drop-companion-sprite"
+                                            draggable="false"
+                                        />
+                                        <span class="drop-pocket-spark" aria-hidden="true">✦</span>
+                                    </div>
+                                    <div class="drop-pocket-copy">
+                                        <strong>松手放入文件口袋</strong>
+                                        <span>零拷贝暂存 · 随时一键复制粘贴</span>
+                                    </div>
+                                </div>
+
+                                <!-- Stage 4: 岛内 35px 单行暂存回执（点击直达剪贴板「文件」栏） -->
+                                <div v-else-if="dropSettledLabel" key="settled" class="drop-settled-bar" role="status">
+                                    <span class="settled-check" aria-hidden="true">✓</span>
+                                    <span class="settled-text">已暂存 · {{ dropSettledLabel }}</span>
+                                    <span class="settled-action">查看 ›</span>
+                                </div>
+
+                                <!-- 常规态 / 靠近预热态 / 单体悬停一体微控卡片 -->
+                                <div v-else key="normal" class="capsule-morph-stack">
+                                    <div class="capsule-top-row">
+                                        <Transition name="island-phase">
+                                            <CapsuleIdle
+                                                v-if="state === 'idle' || state === 'alert'"
+                                                key="idle"
+                                                :radio-playing="radioPlaying"
+                                                :radio-station-name="radioStationName"
+                                                :unread-count="visibleUnreadCount"
+                                                :unread-badge-mode="unreadBadgeMode"
+                                            />
+                                            <CapsuleFocus
+                                                v-else-if="state === 'focus' || state === 'break'"
+                                                key="focus"
+                                                :radio-playing="radioPlaying"
+                                                :unread-count="visibleUnreadCount"
+                                            />
+                                        </Transition>
+                                        <svg
+                                            v-if="!showHoverMorph && !dragApproach"
+                                            class="progress-ring"
+                                            :viewBox="`0 0 ${ringBoxWidth} ${ringBoxHeight}`"
+                                            :style="{ width: `${ringBoxWidth}px`, height: `${ringBoxHeight}px` }"
+                                            preserveAspectRatio="none"
+                                            aria-hidden="true"
+                                        >
+                                            <path
+                                                v-if="state === 'focus' || state === 'break'"
+                                                class="ring-track"
+                                                :d="ringPath"
+                                                pathLength="1"
+                                            />
+                                            <path
+                                                class="ring-progress"
+                                                :class="{ 'ring-pouring': ringPourFromStrip }"
+                                                :d="ringPath"
+                                                pathLength="1"
+                                            />
+                                        </svg>
+                                    </div>
+
+                                    <IslandMiniHud
+                                        :visible="showHoverMorph"
+                                        :scale="settings.islandScale ?? 1"
+                                        :phase="timer.phase.value"
+                                        :running="timer.running.value"
+                                        :has-active-session="Boolean(timer.activeTaskId.value || timer.remaining.value < timer.totalDuration.value)"
+                                        :radio-playing="radioPlaying"
+                                        :radio-station-name="radioStationName"
+                                        :file-count="fileShelfCount"
+                                        :latest-file-name="fileShelfLatestName"
+                                        :copied-flash="hudFileCopied"
+                                        @toggle-timer="onHudToggleTimer"
+                                        @skip-timer="onHudSkipTimer"
+                                        @toggle-radio="onHudToggleRadio"
+                                        @copy-latest-file="onHudCopyLatestFile"
+                                        @open-files="onHudOpenFiles"
+                                        @open-panel="onHudOpenPanel"
+                                    />
+                                </div>
                             </Transition>
-                            <svg class="progress-ring" :viewBox="`0 0 ${ringBoxWidth} ${ringBoxHeight}`" :style="{ width: `${ringBoxWidth}px`, height: `${ringBoxHeight}px` }" preserveAspectRatio="none" aria-hidden="true">
-                                <path
-                                    v-if="state === 'focus' || state === 'break'"
-                                    class="ring-track"
-                                    :d="ringPath"
-                                    pathLength="1"
-                                />
-                                <path
-                                    class="ring-progress"
-                                    :class="{ 'ring-pouring': ringPourFromStrip }"
-                                    :d="ringPath"
-                                    pathLength="1"
-                                />
-                            </svg>
+
+                            <!-- Stage 3: 松手吸入微光波纹 -->
+                            <span v-if="dropAbsorbing" class="drop-absorb-ripple" aria-hidden="true" />
                         </div>
                     </Transition>
                 </div>
             </div>
             <div ref="peekRef" class="peek-layer">
-                <Transition name="drop-pocket">
-                    <div
-                        v-if="fileDragHover"
-                        class="island-drop-pocket"
-                        :style="{ '--hud-scale': settings.islandScale ?? 1 }"
-                        role="status"
-                    >
-                        <span class="drop-pocket-star" aria-hidden="true">✦</span>
-                        <span>松手暂存到剪贴板「文件」栏</span>
-                    </div>
-                </Transition>
-                <IslandMiniHud
-                    :visible="showMiniHud"
-                    :scale="settings.islandScale ?? 1"
-                    :phase="timer.phase.value"
-                    :running="timer.running.value"
-                    :has-active-session="Boolean(timer.activeTaskId.value || timer.remaining.value < timer.totalDuration.value)"
-                    :radio-playing="radioPlaying"
-                    :file-count="fileShelfCount"
-                    @toggle-timer="onHudToggleTimer"
-                    @toggle-radio="onHudToggleRadio"
-                    @open-files="onHudOpenFiles"
-                    @open-panel="onHudOpenPanel"
-                />
                 <NotificationBanner
                     :type="notificationType"
                     :scale="settings.islandScale ?? 1"
@@ -1230,37 +1419,267 @@ onUnmounted(() => {
     gap: 6px;
 }
 
-.island-drop-pocket {
+.capsule-morph-stack {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    height: 100%;
+}
+
+.capsule-top-row {
+    position: relative;
+    width: 100%;
+    height: calc(35px * var(--island-scale, 1));
+    flex-shrink: 0;
+    cursor: pointer;
+}
+
+/* Stage 2: 磁吸文件口袋（本体内嵌，虚线行进 + 像素伙伴探头） */
+.drop-pocket-surface {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: calc(14px * var(--island-scale, 1));
+    width: 100%;
+    height: 100%;
+    padding: 0 calc(20px * var(--island-scale, 1));
+    box-sizing: border-box;
+    color: var(--v2-ink);
+    font-family: var(--font-ui);
+}
+
+.drop-pocket-dash {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+}
+
+.drop-pocket-dash rect {
+    fill: none;
+    stroke: var(--v2-accent);
+    stroke-width: 1.6;
+    stroke-dasharray: 6 5;
+    stroke-linecap: round;
+    opacity: 0.72;
+    animation: pocket-dash-march 0.9s linear infinite;
+}
+
+@keyframes pocket-dash-march {
+    from {
+        stroke-dashoffset: 0;
+    }
+    to {
+        stroke-dashoffset: -22;
+    }
+}
+
+.drop-pocket-companion {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: calc(46px * var(--island-scale, 1));
+    height: calc(46px * var(--island-scale, 1));
+    border-radius: calc(12px * var(--island-scale, 1));
+    background: var(--v2-accent-soft);
+    border: 1px solid color-mix(in srgb, var(--v2-accent) 28%, var(--v2-line));
+    flex-shrink: 0;
+}
+
+.drop-companion-sprite {
+    width: calc(38px * var(--island-scale, 1));
+    height: calc(38px * var(--island-scale, 1));
+    object-fit: contain;
+    image-rendering: pixelated;
+    animation: pocket-pet-bob 0.8s cubic-bezier(0.22, 1.15, 0.36, 1) infinite alternate;
+}
+
+@keyframes pocket-pet-bob {
+    from {
+        transform: translate3d(0, 1px, 0) scale(1);
+    }
+    to {
+        transform: translate3d(0, -3px, 0) scale(1.04);
+    }
+}
+
+.drop-pocket-spark {
+    position: absolute;
+    top: -4px;
+    right: -4px;
+    color: var(--v2-accent);
+    font-size: calc(12px * var(--island-scale, 1));
+    line-height: 1;
+    animation: pocket-spark-pulse 1.1s ease-in-out infinite;
+}
+
+@keyframes pocket-spark-pulse {
+    0%, 100% {
+        opacity: 0.55;
+        transform: scale(0.86);
+    }
+    50% {
+        opacity: 1;
+        transform: scale(1.15);
+    }
+}
+
+.drop-pocket-copy {
+    display: flex;
+    flex-direction: column;
+    gap: calc(3px * var(--island-scale, 1));
+    min-width: 0;
+}
+
+.drop-pocket-copy strong {
+    font-size: calc(13px * var(--island-scale, 1));
+    font-weight: 650;
+    color: var(--v2-ink);
+    letter-spacing: 0.01em;
+}
+
+.drop-pocket-copy span {
+    font-size: calc(11px * var(--island-scale, 1));
+    color: var(--v2-secondary);
+}
+
+/* Stage 4: 岛内 35px 单行轻量回执 */
+.drop-settled-bar {
+    display: flex;
+    align-items: center;
+    gap: calc(8px * var(--island-scale, 1));
+    width: 100%;
+    height: 100%;
+    padding: 0 calc(14px * var(--island-scale, 1));
+    box-sizing: border-box;
+    cursor: pointer;
+    color: var(--v2-ink);
+    font-family: var(--font-ui);
+}
+
+.settled-check {
     display: inline-flex;
     align-items: center;
-    gap: calc(6px * var(--hud-scale, 1));
-    padding: calc(6px * var(--hud-scale, 1)) calc(14px * var(--hud-scale, 1));
+    justify-content: center;
+    width: calc(18px * var(--island-scale, 1));
+    height: calc(18px * var(--island-scale, 1));
     border-radius: 999px;
-    background: var(--v2-accent);
+    background: var(--v2-break);
     color: var(--v2-on-accent);
-    border: 1px solid color-mix(in srgb, var(--v2-accent) 60%, var(--panel-shell-border));
-    box-shadow: var(--island-shell-edge);
-    font-size: calc(11.5px * var(--hud-scale, 1));
+    font-size: calc(10.5px * var(--island-scale, 1));
+    font-weight: 700;
+    flex-shrink: 0;
+}
+
+.settled-text {
+    flex: 1;
+    min-width: 0;
+    font-size: calc(12px * var(--island-scale, 1));
     font-weight: 600;
     white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 
-.drop-pocket-star {
-    font-size: calc(11px * var(--hud-scale, 1));
+.settled-action {
+    font-size: calc(11px * var(--island-scale, 1));
+    font-weight: 600;
+    color: var(--v2-accent);
+    white-space: nowrap;
+    flex-shrink: 0;
 }
 
-.drop-pocket-enter-active {
-    transition: opacity 160ms ease, transform 220ms cubic-bezier(0.2, 1.18, 0.34, 1);
+/* Stage 3: 松手吸入弹性脉动 + 像素光波扩散 */
+.is-drop-absorbing {
+    will-change: transform;
+    animation: island-drop-inhale 440ms cubic-bezier(0.22, 1.18, 0.34, 1) both;
 }
 
-.drop-pocket-leave-active {
-    transition: opacity 120ms ease, transform 140ms ease;
+@keyframes island-drop-inhale {
+    0% {
+        transform: scale(1, 1);
+    }
+    28% {
+        transform: scale(0.92, 0.87);
+    }
+    64% {
+        transform: scale(1.045, 1.035);
+    }
+    100% {
+        transform: scale(1, 1);
+    }
 }
 
-.drop-pocket-enter-from,
-.drop-pocket-leave-to {
+.drop-absorb-ripple {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 32px;
+    height: 32px;
+    margin-left: -16px;
+    margin-top: -16px;
+    border-radius: 999px;
+    border: 2px solid var(--v2-accent);
+    pointer-events: none;
+    animation: drop-ripple-expand 420ms cubic-bezier(0.18, 0.9, 0.32, 1) forwards;
+}
+
+@keyframes drop-ripple-expand {
+    0% {
+        opacity: 0.78;
+        transform: scale(0.6);
+    }
+    100% {
+        opacity: 0;
+        transform: scale(8.5);
+    }
+}
+
+.pocket-swap-enter-active {
+    transition: opacity 180ms ease, transform 220ms cubic-bezier(0.22, 1.08, 0.36, 1);
+}
+
+.pocket-swap-leave-active {
+    transition: opacity 100ms ease, transform 110ms ease;
+}
+
+.pocket-swap-enter-from {
     opacity: 0;
-    transform: translate3d(0, -6px, 0) scale(0.94);
+    transform: translate3d(0, 4px, 0) scale(0.97);
+}
+
+.pocket-swap-leave-to {
+    opacity: 0;
+    transform: translate3d(0, -3px, 0) scale(0.98);
+}
+
+.capsule-shell.is-hover-morph {
+    border-color: color-mix(in srgb, var(--v2-accent) 30%, var(--panel-shell-border));
+}
+
+.capsule-shell.is-drag-approach {
+    border-color: color-mix(in srgb, var(--v2-accent) 52%, var(--panel-shell-border));
+    box-shadow:
+        var(--island-shell-edge),
+        0 0 0 2px color-mix(in srgb, var(--v2-accent) 22%, transparent);
+}
+
+.capsule-shell.is-drag-approach .capsule-top-row {
+    margin: auto 0;
+}
+
+.capsule-shell.is-file-pocket {
+    background:
+        radial-gradient(ellipse at 50% 0%, var(--v2-glow), transparent 72%),
+        var(--island-shell-bg, var(--v2-shell));
+    border-color: color-mix(in srgb, var(--v2-accent) 62%, var(--panel-shell-border));
+}
+
+.capsule-shell.is-drop-settled {
+    border-color: color-mix(in srgb, var(--v2-break) 52%, var(--panel-shell-border));
 }
 
 .capsule-motion {

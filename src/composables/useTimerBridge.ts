@@ -173,7 +173,7 @@ export function useTimerBridge() {
       }
     }).catch(() => {})
 
-    // 灵动岛悬停微控制条：无需打开大面板直接开始/暂停/继续专注
+    // 灵动岛一体形变微控条：无需打开大面板直接开始/暂停/继续/跳过专注
     listen<string>('island-timer-control', ({ payload }) => {
       if (payload === 'toggle') {
         if (timer.running.value) {
@@ -188,6 +188,12 @@ export function useTimerBridge() {
           } else {
             timer.start('quick-focus', '自由专注')
           }
+        }
+      } else if (payload === 'skip') {
+        if (timer.phase.value === 'focus' && (timer.running.value || timer.activeTaskId.value)) {
+          timer.skipToBreak()
+        } else {
+          timer.abandon()
         }
       }
     }).catch(() => {})

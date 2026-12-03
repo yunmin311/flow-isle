@@ -838,8 +838,6 @@ async function closeWindow() {
   --panel-from-y: -34px;
   --panel-from-sx: 0.80;
   --panel-from-sy: 0.66;
-  will-change: transform, opacity;
-  backface-visibility: hidden;
   isolation: isolate;
 }
 
@@ -927,9 +925,9 @@ async function closeWindow() {
   position: absolute;
   inset: 0;
   background-image:
-    radial-gradient(circle at 1px 1px, color-mix(in srgb, var(--v2-ink) 18%, transparent) 0.65px, transparent 0);
+    radial-gradient(circle at 1px 1px, color-mix(in srgb, var(--v2-ink) 14%, transparent) 0.65px, transparent 0);
   background-size: 6px 6px;
-  opacity: calc(var(--panel-grain, 0) * 1.4);
+  opacity: calc(var(--panel-grain, 0) * 0.55);
   pointer-events: none;
 }
 
@@ -1004,6 +1002,7 @@ async function closeWindow() {
 }
 
 .motion-opening {
+  will-change: transform, opacity;
   animation: panel-open 285ms cubic-bezier(0.2, 1.12, 0.32, 1) both;
 }
 
@@ -1019,6 +1018,7 @@ async function closeWindow() {
 }
 
 .motion-closing {
+  will-change: transform, opacity;
   animation: panel-close 180ms cubic-bezier(0.32, 0, 0.2, 1) both;
   pointer-events: none;
 }
@@ -1174,10 +1174,10 @@ async function closeWindow() {
   height: 26px;
   border: 0;
   background: transparent;
-  color: var(--v2-muted);
+  color: var(--v2-secondary);
   font-family: inherit;
-  font-size: 11.5px;
-  font-weight: 500;
+  font-size: 12px;
+  font-weight: 550;
   cursor: pointer;
   border-radius: 7px;
   transition: color 150ms ease;
@@ -1198,8 +1198,8 @@ async function closeWindow() {
   height: 15px;
   border-radius: 5px;
   background: var(--ui-well);
-  color: var(--v2-muted);
-  font-size: 10px;
+  color: var(--v2-secondary);
+  font-size: 10.5px;
   font-weight: 600;
   line-height: 15px;
   font-variant-numeric: tabular-nums;
@@ -1301,12 +1301,12 @@ async function closeWindow() {
   background: transparent;
   border: none;
   outline: none;
-  color: var(--v2-muted);
+  color: var(--v2-secondary);
   font-size: 12px;
-  font-weight: 500;
+  font-weight: 550;
   cursor: pointer;
   border-radius: 7px;
-  transition: color 140ms steps(3, end);
+  transition: color 140ms ease;
   font-family: inherit;
   letter-spacing: 0.01em;
 }

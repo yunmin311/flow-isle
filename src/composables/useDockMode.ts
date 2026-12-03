@@ -13,6 +13,7 @@ const panelVisible = ref(false)
 const islandHover = ref(false)
 const peekHover = ref(false)
 const dragNear = ref(false)
+const islandInteractive = ref(false)
 const fullscreenActive = ref(false)
 let pollTimer: ReturnType<typeof setInterval> | null = null
 let collapseTimer: ReturnType<typeof setTimeout> | null = null
@@ -83,8 +84,9 @@ export function useDockMode() {
       if ((input.over || input.clicked) && state.value === 'alert') {
         window.dispatchEvent(new MouseEvent('mousemove'))
       }
-      // 点击刘海/胶囊本体打开面板：即使当前有通知横幅弹出，点在胶囊本体（非横幅）上也必须响应
-      if (input.clicked && !input.over_peek && !panelVisible.value && settings.value.notchClickOpensPanel) {
+      // 点击刘海/胶囊本体打开面板：
+      // 仅在普通点击穿透模式下由 Rust 钩子转发；当胶囊形变为交互式悬停卡片时由 WebView 原生接收点击。
+      if (input.clicked && !input.over_peek && !panelVisible.value && !islandInteractive.value && settings.value.notchClickOpensPanel) {
         if (dockExpanded.value) dockExpanded.value = false
         void invoke('toggle_panel')
         return
@@ -159,25 +161,30 @@ export function useDockMode() {
       { immediate: true }
     )
 
-    // 舞台默认点击穿透；只有鼠标真正悬停在通知横幅上时才接收点击，
-    // 避免 500×160 的整块舞台挡住横幅周围的桌面。
-    // 面板打开时必须继续穿透，否则舞台顶部会盖住面板的核心专注区按钮。
-    // 舞台默认点击穿透；仅在鼠标悬停在通知横幅/微控制条，或正拖着文件靠近灵动岛时接收鼠标/拖放事件
+    // 舞台默认点击穿透；仅在以下情况接收原生鼠标/拖放事件：
+    // 1. 鼠标悬停在通知横幅上 (peekHover)
+    // 2. 拖着文件靠近灵动岛 (dragNear)
+    // 3. 灵动岛自身形变为展开的交互态微控卡片或暂存回执 (islandInteractive)
     watchEffect(() => {
       if (hiddenMode.value) return
-      const shouldAcceptInput = (peekHover.value || dragNear.value) && !panelVisible.value
+      const shouldAcceptInput = (peekHover.value || dragNear.value || islandInteractive.value) && !panelVisible.value
       const ignore = !shouldAcceptInput
       if (ignore === lastClickThrough) return
       lastClickThrough = ignore
       void invoke('set_click_through', { ignore })
     })
 
-    // 岛本身点击穿透，点击由钩子记录；钩子同时吞掉落在岛矩形内的左键。
-    // 面板打开后岛仍然可见，捕获必须继续开着，否则点岛又会穿透到后面的应用。
+    // 普通穿透态由 Rust 钩子拦截落在岛矩形内的左键并触发面板开关；
+    // 当岛形变为交互态 (islandInteractive) 时临时交回原生鼠标点击，让微控条按钮精准响应。
     watchEffect(() => {
+      const hookCapture = interactiveMode.value && !(islandInteractive.value && !panelVisible.value)
       void invoke('set_island_click_capture', {
-        enabled: interactiveMode.value,
+        enabled: hookCapture,
       })
+    })
+
+    watch([panelVisible, hiddenMode], ([panelOn, hidden]) => {
+      if (panelOn || hidden) islandInteractive.value = false
     })
 
     // 完全隐藏模式 / 全屏游戏视频自动避让：灵动岛窗口整体隐藏（面板仍可通过快捷键/托盘打开）
@@ -200,6 +207,10 @@ export function useDockMode() {
     }).catch(() => {})
   }
 
+  function setIslandInteractive(active: boolean) {
+    islandInteractive.value = active && !panelVisible.value && !hiddenMode.value
+  }
+
   return {
     dockMode,
     hiddenMode,
@@ -209,6 +220,8 @@ export function useDockMode() {
     islandHover,
     peekHover,
     dragNear,
+    islandInteractive,
+    setIslandInteractive,
     stripProgress,
     stripColor,
     DOCK_STRIP_WINDOW_H,
