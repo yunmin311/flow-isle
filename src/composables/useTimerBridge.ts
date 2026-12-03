@@ -15,6 +15,14 @@ import {
   resetActiveFocusMissedSession,
 } from './useNotifications'
 
+export interface IslandQuickTask {
+  id: string
+  title: string
+  priority: number
+  pomodoros: number
+  estimatedPomodoros?: number
+}
+
 export interface TimerStatePayload {
   phase: TimerPhase
   remaining: number
@@ -25,6 +33,7 @@ export interface TimerStatePayload {
   activeSubtaskId: string | null
   activeSubtaskTitle: string | null
   nextTaskTitle?: string | null
+  quickTasks?: IslandQuickTask[]
   todayPomodoros?: number
   todayFocusMinutes?: number
   syncedAt: number
@@ -34,7 +43,7 @@ let bridgeStarted = false
 
 export function useTimerBridge() {
   const timer = useTimer()
-  const { tasks, incrementPomodoro, incrementSubtaskPomodoro, touchTask } = useTasks()
+  const { tasks, incrementPomodoro, incrementSubtaskPomodoro, toggleComplete, touchTask } = useTasks()
   const { todayStat, recordPomodoro, recordFocusMinutes } = useDailyStats()
   const { recordPomodoro: recordAchievementPomodoro, recordEarlyBird, recordNightOwl } = useAchievements()
   const { settings } = useSettings()
@@ -42,13 +51,24 @@ export function useTimerBridge() {
   let lastPayloadKey = ''
   let sessionCompanionId: string | null = null
 
-  function resolveNextTaskTitle(): string | null {
-    const nextTask = tasks.value.find(t => !t.completed && t.priority > 0)
-      ?? tasks.value.find(t => !t.completed)
-    return nextTask?.title ?? null
+  function resolveQuickTasks(): IslandQuickTask[] {
+    const active = tasks.value.filter(t => !t.completed)
+    const prioritized = [...active].sort((a, b) => {
+      const aCore = a.priority > 0 ? a.priority : 99
+      const bCore = b.priority > 0 ? b.priority : 99
+      if (aCore !== bCore) return aCore - bCore
+      return (b.updatedAt ?? 0) - (a.updatedAt ?? 0)
+    })
+    return prioritized.slice(0, 3).map(t => ({
+      id: t.id,
+      title: t.title,
+      priority: t.priority,
+      pomodoros: t.pomodoroCount ?? 0,
+    }))
   }
 
   function buildPayload() {
+    const quickTasks = resolveQuickTasks()
     return {
       phase: timer.phase.value,
       remaining: timer.remaining.value,
@@ -61,7 +81,8 @@ export function useTimerBridge() {
         null,
       activeSubtaskId: timer.activeSubtaskId.value,
       activeSubtaskTitle: timer.activeSubtaskTitle.value,
-      nextTaskTitle: resolveNextTaskTitle(),
+      nextTaskTitle: quickTasks[0]?.title ?? null,
+      quickTasks,
       todayPomodoros: todayStat.value.pomodoros,
       todayFocusMinutes: todayStat.value.focusMinutes,
     }
@@ -210,6 +231,30 @@ export function useTimerBridge() {
       }
     }).catch(() => {})
 
+    // 右键微卡：直接启动指定待办或一键勾选完成
+    listen<{ taskId?: string }>('island-start-task', ({ payload }) => {
+      const id = (payload?.taskId ?? '').trim()
+      if (!id) return
+      const target = tasks.value.find(t => t.id === id && !t.completed)
+      if (!target) return
+      if (timer.activeTaskId.value === target.id && timer.running.value) {
+        timer.pause()
+      } else if (timer.activeTaskId.value === target.id && !timer.running.value) {
+        timer.resume()
+      } else {
+        timer.start(target.id, target.title)
+      }
+    }).catch(() => {})
+
+    listen<{ taskId?: string }>('island-complete-task', ({ payload }) => {
+      const id = (payload?.taskId ?? '').trim()
+      if (!id) return
+      toggleComplete(id)
+      if (timer.activeTaskId.value === id) {
+        timer.abandon()
+      }
+    }).catch(() => {})
+
     // 即时同步关键状态（开始/暂停/跳过/任务切换/子任务切换/阶段切换）
     watch(
       () => [
@@ -232,11 +277,11 @@ export function useTimerBridge() {
       },
     )
 
-    // 任务标题、下一步核心任务、今日番茄数变化时同步到灵动岛实时微卡。
+    // 任务列表、下一步核心任务、今日番茄与时长变化时同步到灵动岛实时微卡。
     watch(
       () => [
         tasks.value.find(t => t.id === timer.activeTaskId.value)?.title ?? null,
-        resolveNextTaskTitle(),
+        JSON.stringify(resolveQuickTasks()),
         todayStat.value.pomodoros,
         todayStat.value.focusMinutes,
       ],

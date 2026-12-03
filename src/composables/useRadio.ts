@@ -664,6 +664,9 @@ function ensureRadioRequestListener() {
     } else if (typeof payload === 'string' && payload.startsWith('volume:')) {
       const parsed = Number(payload.slice(7))
       if (Number.isFinite(parsed)) void setVolume(parsed)
+    } else if (typeof payload === 'string' && payload.startsWith('play:')) {
+      const stationId = payload.slice(5).trim()
+      if (stationId) void play(stationId)
     }
   }).catch(() => {})
 }

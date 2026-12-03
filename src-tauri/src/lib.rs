@@ -1327,6 +1327,7 @@ struct IslandLayout {
 }
 
 static ISLAND_LAYOUT: std::sync::Mutex<Option<IslandLayout>> = std::sync::Mutex::new(None);
+static ISLAND_ANCHOR_H: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(0);
 static PEEK_LAYOUT: std::sync::Mutex<Option<IslandLayout>> = std::sync::Mutex::new(None);
 static ISLAND_CLICK_CAPTURE: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
@@ -1368,6 +1369,10 @@ fn set_island_layout<R: Runtime>(window: WebviewWindow<R>, x: f64, y: f64, w: f6
         w: (w * scale).round() as i32,
         h: (h * scale).round() as i32,
     };
+    // 记录常规态胶囊高度（<= 48px 逻辑高）；右键展开实景微卡或文件口袋时绝不覆盖面板锚点高度
+    if h > 0.0 && h <= 48.0 {
+        ISLAND_ANCHOR_H.store(layout.h, std::sync::atomic::Ordering::Relaxed);
+    }
     if let Ok(mut slot) = ISLAND_LAYOUT.lock() {
         *slot = Some(layout);
     }
@@ -1909,18 +1914,42 @@ fn panel_target_position(
     tauri::PhysicalPosition::new(new_x, new_y)
 }
 
-/// 灵动岛屏幕矩形：优先用舞台上报告的布局，回退到主窗口矩形。
+/// 灵动岛屏幕定位锚点：供主面板定位与展开动画使用。
+/// 即使右键展开实景微卡或拖入文件口袋把岛拉高，主面板也始终紧贴常规 35px 胶囊正下方，绝不会掉到屏幕中段。
 fn island_rect<R: Runtime>(
     app: &AppHandle<R>,
 ) -> Option<(tauri::PhysicalPosition<i32>, tauri::PhysicalSize<u32>)> {
+    let main = app.get_webview_window("main");
+    let scale = main
+        .as_ref()
+        .and_then(|w| w.scale_factor().ok())
+        .unwrap_or(1.0);
+    let max_capsule_h = (48.0 * scale).round() as i32;
+    let default_capsule_h = (35.0 * scale).round() as i32;
+
     if let Some(l) = island_layout() {
+        let anchor_h = if l.h > max_capsule_h {
+            let saved = ISLAND_ANCHOR_H.load(std::sync::atomic::Ordering::Relaxed);
+            if saved > 0 && saved <= max_capsule_h {
+                saved
+            } else {
+                default_capsule_h
+            }
+        } else {
+            l.h.max(1)
+        };
         return Some((
             tauri::PhysicalPosition::new(l.x, l.y),
-            tauri::PhysicalSize::new(l.w as u32, l.h as u32),
+            tauri::PhysicalSize::new(l.w.max(1) as u32, anchor_h.max(1) as u32),
         ));
     }
-    let main = app.get_webview_window("main")?;
-    Some((main.outer_position().ok()?, main.outer_size().ok()?))
+    let main = main?;
+    let pos = main.outer_position().ok()?;
+    let size = main.outer_size().ok()?;
+    Some((
+        pos,
+        tauri::PhysicalSize::new(size.width, default_capsule_h.max(1) as u32),
+    ))
 }
 
 fn position_panel_under_island_inner<R: Runtime>(app: &AppHandle<R>) {

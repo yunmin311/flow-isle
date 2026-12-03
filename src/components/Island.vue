@@ -31,7 +31,7 @@ import {
 } from "../composables/useNotifications";
 import type { ScreenshotRecord } from "../composables/useScreenshots";
 import type { IslandFilePreview } from "../composables/useFileShelf";
-import type { TimerStatePayload } from "../composables/useTimerBridge";
+import type { IslandQuickTask, TimerStatePayload } from "../composables/useTimerBridge";
 
 const { state, setState, setNotificationVisible } = useIslandState();
 const timer = useTimer();
@@ -72,9 +72,11 @@ let panelStateTimer: ReturnType<typeof setInterval> | null = null;
 const radioPlaying = ref(false);
 const radioLoading = ref(false);
 const radioVolume = ref(50);
+const radioStationId = ref<string | null>(null);
 const radioStationName = ref<string | null>(null);
 const radioStationDesc = ref<string | null>(null);
 const nextTaskTitle = ref<string | null>(null);
+const quickTasks = ref<IslandQuickTask[]>([]);
 const todayPomodoros = ref(0);
 const todayFocusMinutes = ref(0);
 const fileShelfCount = ref(0);
@@ -459,6 +461,14 @@ function onHudSkipTimer() {
     void emitTo("panel", "island-timer-control", "skip").catch(() => {});
 }
 
+function onHudStartTask(taskId: string) {
+    void emitTo("panel", "island-start-task", { taskId }).catch(() => {});
+}
+
+function onHudCompleteTask(taskId: string) {
+    void emitTo("panel", "island-complete-task", { taskId }).catch(() => {});
+}
+
 function onHudToggleRadio() {
     void emitTo("panel", "island-radio-control", "toggle").catch(() => {});
 }
@@ -469,6 +479,10 @@ function onHudPrevRadio() {
 
 function onHudNextRadio() {
     void emitTo("panel", "island-radio-control", "next").catch(() => {});
+}
+
+function onHudPlayStation(stationId: string) {
+    void emitTo("panel", "island-radio-control", `play:${stationId}`).catch(() => {});
 }
 
 function onHudSetRadioVolume(vol: number) {
@@ -484,19 +498,14 @@ function onHudOpenFile(id: string) {
     void emitTo("panel", "island-open-file", { id }).catch(() => {});
 }
 
+function onHudRevealFile(id: string) {
+    void emitTo("panel", "island-reveal-file", { id }).catch(() => {});
+}
+
 async function onHudOpenFiles() {
     closeLiveCard();
     try {
         await emitTo("panel", "open-clipboard", { tab: "files" });
-    } finally {
-        await invoke("show_panel", { focus: true });
-    }
-}
-
-async function onHudOpenRadio() {
-    closeLiveCard();
-    try {
-        await emitTo("panel", "open-radio");
     } finally {
         await invoke("show_panel", { focus: true });
     }
@@ -824,14 +833,14 @@ const capsuleRadius = computed(() => capsuleHeight.value / 2);
 const NOTCH_WIDTH = 160;
 const notchWidth = computed(() => NOTCH_WIDTH * (settings.value.islandScale ?? 1));
 
-const cardScale = computed(() => Math.min(settings.value.islandScale ?? 1, 1.16));
+const cardScale = computed(() => Math.min(settings.value.islandScale ?? 1, 1.15));
 
-// 单体物理形变目标尺寸（右键双栏实景微卡 / 四段磁吸文件口袋 / 内联回执）
+// 单体物理形变目标尺寸（右键详尽双栏指挥卡 / 四段磁吸文件口袋 / 内联回执）
 const shellWidth = computed(() => {
     const scale = settings.value.islandScale ?? 1;
     if (showStrip.value) return notchWidth.value;
     if (fileDragHover.value) return 368 * scale;
-    if (showHoverMorph.value) return 416 * cardScale.value;
+    if (showHoverMorph.value) return 446 * cardScale.value;
     if (dragApproach.value) return (activeBaseWidth.value + 22) * scale;
     if (dropSettledLabel.value) return 348 * scale;
     return capsuleWidth.value;
@@ -841,7 +850,7 @@ const shellHeight = computed(() => {
     const scale = settings.value.islandScale ?? 1;
     if (showStrip.value) return DOCK_STRIP_WINDOW_H * scale;
     if (fileDragHover.value) return 94 * scale;
-    if (showHoverMorph.value) return 136 * cardScale.value;
+    if (showHoverMorph.value) return 208 * cardScale.value;
     if (dragApproach.value) return (BASE_HEIGHT + 7) * scale;
     return capsuleHeight.value;
 });
@@ -1001,6 +1010,9 @@ onMounted(async () => {
             if (payload.nextTaskTitle !== undefined) {
                 nextTaskTitle.value = payload.nextTaskTitle ?? null;
             }
+            if (Array.isArray(payload.quickTasks)) {
+                quickTasks.value = payload.quickTasks.slice(0, 3);
+            }
             if (typeof payload.todayPomodoros === "number") {
                 todayPomodoros.value = Math.max(0, payload.todayPomodoros);
             }
@@ -1069,6 +1081,7 @@ onMounted(async () => {
         if (typeof payload?.volume === "number" && Number.isFinite(payload.volume)) {
             radioVolume.value = Math.max(0, Math.min(100, Math.round(payload.volume)));
         }
+        radioStationId.value = payload?.stationId ?? null;
         radioStationName.value = payload?.stationName ?? null;
         radioStationDesc.value = payload?.stationDesc ?? null;
     });
@@ -1082,7 +1095,7 @@ onMounted(async () => {
     unlistenFileShelf = await listen<{ count?: number; recentFiles?: IslandFilePreview[] }>("file-shelf-update", ({ payload }) => {
         fileShelfCount.value = Math.max(0, Number(payload?.count ?? 0));
         if (Array.isArray(payload?.recentFiles)) {
-            fileShelfRecent.value = payload.recentFiles.slice(0, 3);
+            fileShelfRecent.value = payload.recentFiles.slice(0, 4);
         }
     });
     emit("file-shelf-request").catch(() => {});
@@ -1292,7 +1305,7 @@ onUnmounted(() => {
                                     <span class="settled-action">查看 ›</span>
                                 </div>
 
-                                <!-- 双栏实景微卡（右键主动唤出，不抢占日常悬停胶囊） -->
+                                <!-- 右键详尽双栏指挥卡（右键主动唤出，不抢占日常悬停胶囊） -->
                                 <IslandMiniHud
                                     v-else-if="showHoverMorph"
                                     key="nook"
@@ -1302,9 +1315,11 @@ onUnmounted(() => {
                                     :has-active-session="Boolean(timer.activeTaskId.value || timer.remaining.value < timer.totalDuration.value)"
                                     :formatted-time="formattedClock"
                                     :progress="progressScale"
+                                    :active-task-id="timer.activeTaskId.value"
                                     :active-task-title="timer.activeTaskTitle.value"
                                     :active-subtask-title="timer.activeSubtaskTitle.value"
                                     :next-task-title="nextTaskTitle"
+                                    :quick-tasks="quickTasks"
                                     :today-pomodoros="todayPomodoros"
                                     :today-focus-minutes="todayFocusMinutes"
                                     :companion-avatar-url="selectedCompanion.sitUrl"
@@ -1312,6 +1327,7 @@ onUnmounted(() => {
                                     :radio-playing="radioPlaying"
                                     :radio-loading="radioLoading"
                                     :radio-volume="radioVolume"
+                                    :radio-station-id="radioStationId"
                                     :radio-station-name="radioStationName"
                                     :radio-station-desc="radioStationDesc"
                                     :file-count="fileShelfCount"
@@ -1319,14 +1335,17 @@ onUnmounted(() => {
                                     :copied-file-id="copiedFileId"
                                     @toggle-timer="onHudToggleTimer"
                                     @skip-timer="onHudSkipTimer"
+                                    @start-task="onHudStartTask"
+                                    @complete-task="onHudCompleteTask"
                                     @toggle-radio="onHudToggleRadio"
                                     @prev-radio="onHudPrevRadio"
                                     @next-radio="onHudNextRadio"
+                                    @play-station="onHudPlayStation"
                                     @set-radio-volume="onHudSetRadioVolume"
                                     @copy-file="onHudCopyFile"
                                     @open-file="onHudOpenFile"
+                                    @reveal-file="onHudRevealFile"
                                     @open-files="onHudOpenFiles"
-                                    @open-radio="onHudOpenRadio"
                                     @open-panel="onHudOpenPanel"
                                     @close="closeLiveCard"
                                 />
