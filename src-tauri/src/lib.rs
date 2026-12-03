@@ -851,9 +851,31 @@ fn set_system_mute(muted: bool) -> Result<(), String> {
     }
 }
 
-// ==== 全局快捷键：Rust 端注册 ====
+// ==== 全局快捷键：Rust 端注册 + 全屏游戏自动释放防冲突 ====
 // 隐藏窗口里的 JS 注册会被 WebView2 节流/挂起，导致"唤醒经常失败"，
 // 因此注册和响应都放在 app 层；设置变更通过 settings-changed 事件热更新。
+// 进入全屏游戏/视频时（且开启全屏自动避让）主动注销系统热键，避免吞掉游戏内的 Alt+Space 等按键；
+// 退出全屏后立刻恢复注册。
+
+static CURRENT_SHORTCUT_KEY: OnceLock<Mutex<String>> = OnceLock::new();
+static HIDE_IN_FULLSCREEN_ENABLED: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(true);
+static SHORTCUT_SUSPENDED_FULLSCREEN: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+fn current_shortcut_lock() -> &'static Mutex<String> {
+    CURRENT_SHORTCUT_KEY.get_or_init(|| Mutex::new("Alt+Space".to_string()))
+}
+
+fn read_hide_in_fullscreen(app: &AppHandle) -> bool {
+    app.path()
+        .app_data_dir()
+        .ok()
+        .and_then(|dir| std::fs::read_to_string(dir.join("focus-island").join("settings.json")).ok())
+        .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok())
+        .and_then(|v| v.get("hideInFullscreen").and_then(|b| b.as_bool()))
+        .unwrap_or(true)
+}
 
 fn read_shortcut_key(app: &AppHandle) -> String {
     app.path()
@@ -862,16 +884,22 @@ fn read_shortcut_key(app: &AppHandle) -> String {
         .and_then(|dir| std::fs::read_to_string(dir.join("focus-island").join("settings.json")).ok())
         .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok())
         .and_then(|v| v.get("shortcutKey").and_then(|k| k.as_str()).map(|s| s.trim().to_string()))
-        .filter(|k| !k.is_empty())
         .unwrap_or_else(|| "Alt+Space".to_string())
 }
 
-fn apply_global_shortcut(app: &AppHandle, key: &str) {
+fn apply_global_shortcut<R: Runtime>(app: &AppHandle<R>, key: &str) {
     use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
+    if let Ok(mut slot) = current_shortcut_lock().lock() {
+        *slot = key.trim().to_string();
+    }
     let gs = app.global_shortcut();
     let _ = gs.unregister_all();
     if key.trim().is_empty() {
         app_log!("[shortcut] cleared");
+        return;
+    }
+    if SHORTCUT_SUSPENDED_FULLSCREEN.load(std::sync::atomic::Ordering::SeqCst) {
+        app_log!("[shortcut] deferred while fullscreen active: {key}");
         return;
     }
     let parsed = key.trim().parse::<Shortcut>();
@@ -887,6 +915,34 @@ fn apply_global_shortcut(app: &AppHandle, key: &str) {
     match result {
         Ok(_) => app_log!("[shortcut] registered: {key}"),
         Err(e) => app_log!("[shortcut] register failed: {key} ({e})"),
+    }
+}
+
+fn sync_fullscreen_shortcut_suspension<R: Runtime>(app: &AppHandle<R>, fullscreen: bool) {
+    use tauri_plugin_global_shortcut::GlobalShortcutExt;
+    let panel_visible = app
+        .get_webview_window("panel")
+        .and_then(|p| p.is_visible().ok())
+        .unwrap_or(false);
+    let should_suspend = HIDE_IN_FULLSCREEN_ENABLED.load(std::sync::atomic::Ordering::Relaxed)
+        && fullscreen
+        && !panel_visible;
+    let was_suspended = SHORTCUT_SUSPENDED_FULLSCREEN.swap(
+        should_suspend,
+        std::sync::atomic::Ordering::SeqCst,
+    );
+    if should_suspend == was_suspended {
+        return;
+    }
+    if should_suspend {
+        let _ = app.global_shortcut().unregister_all();
+        app_log!("[shortcut] suspended during fullscreen");
+    } else {
+        let key = current_shortcut_lock()
+            .lock()
+            .map(|s| s.clone())
+            .unwrap_or_default();
+        apply_global_shortcut(app, &key);
     }
 }
 
@@ -1554,7 +1610,7 @@ struct IslandInputState {
 /// 拖住文件靠近屏幕顶边时返回 drag_near=true，临时开放拖放接收区；
 /// 同时以 400ms 缓存检测前台全屏游戏/视频，供前端自动避让。
 #[tauri::command]
-fn poll_island_input<R: Runtime>(window: WebviewWindow<R>, pad: f64) -> IslandInputState {
+fn poll_island_input<R: Runtime>(app: AppHandle<R>, window: WebviewWindow<R>, pad: f64) -> IslandInputState {
     let over = is_mouse_over_island_inner(&window, pad);
     let over_peek = is_mouse_over_peek_inner();
     #[cfg(target_os = "windows")]
@@ -1562,10 +1618,12 @@ fn poll_island_input<R: Runtime>(window: WebviewWindow<R>, pad: f64) -> IslandIn
         let clicked = take_pending_click_inside(&window, pad);
         let drag_near = is_dragging_near_island(&window);
         let fullscreen = is_foreground_fullscreen_cached();
+        sync_fullscreen_shortcut_suspension(&app, fullscreen);
         IslandInputState { over, clicked, over_peek, drag_near, fullscreen }
     }
     #[cfg(not(target_os = "windows"))]
     {
+        let _ = app;
         IslandInputState { over, clicked: false, over_peek, drag_near: false, fullscreen: false }
     }
 }
@@ -3368,15 +3426,28 @@ pub fn run() {
                 )?;
             }
 
-            // 全局快捷键注册 + 设置变更热更新
+            // 全局快捷键注册 + 全屏避让同步 + 设置变更热更新
             #[cfg(desktop)]
             {
                 use tauri::Listener;
                 let shortcut_app = app.handle().clone();
+                HIDE_IN_FULLSCREEN_ENABLED.store(
+                    read_hide_in_fullscreen(&shortcut_app),
+                    std::sync::atomic::Ordering::Relaxed,
+                );
                 let key = read_shortcut_key(&shortcut_app);
                 apply_global_shortcut(&shortcut_app, &key);
                 app.listen_any("settings-changed", move |event| {
                     if let Ok(v) = serde_json::from_str::<serde_json::Value>(event.payload()) {
+                        if let Some(hide_fs) = v.get("hideInFullscreen").and_then(|b| b.as_bool()) {
+                            HIDE_IN_FULLSCREEN_ENABLED.store(
+                                hide_fs,
+                                std::sync::atomic::Ordering::Relaxed,
+                            );
+                            if !hide_fs {
+                                sync_fullscreen_shortcut_suspension(&shortcut_app, false);
+                            }
+                        }
                         if let Some(k) = v.get("shortcutKey").and_then(|k| k.as_str()) {
                             apply_global_shortcut(&shortcut_app, k);
                         }

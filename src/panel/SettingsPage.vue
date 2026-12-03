@@ -593,9 +593,9 @@ onUnmounted(() => {
       </div>
       <div class="update-toggle-row">
         <div class="update-copy">
-          <span class="update-label"><HintTip label="全屏自动隐藏灵动岛" text="全屏看视频或玩游戏时自动隐匿灵动岛，退出全屏自动恢复" /></span>
+          <span class="update-label"><HintTip label="全屏游戏 / 视频自动避让" text="检测到全屏或无边框全屏游戏/视频时自动隐藏灵动岛，并临时释放全局快捷键防止键位冲突；退出全屏自动恢复" /></span>
         </div>
-        <label class="switch" aria-label="全屏自动隐藏灵动岛">
+        <label class="switch" aria-label="全屏游戏和视频自动避让">
           <input v-model="settings.hideInFullscreen" type="checkbox" />
           <span class="switch-track"></span>
         </label>
@@ -666,10 +666,10 @@ onUnmounted(() => {
     <!-- 系统通知镜像 -->
     <div v-show="settingsTab === 'notifications' && !emailEditing" class="settings-section">
       <div class="section-title">系统与社交通知</div>
-      <div class="setting-option-row">
+      <div class="setting-option-row unread-badge-row">
         <span class="update-label">未读提示<HintTip :text="activeUnreadBadgeHint" /></span>
         <div
-          class="mode-toggle"
+          class="mode-toggle compact-seg"
           role="group"
           aria-label="未读消息提示样式"
           :style="{ '--seg-count': unreadBadgeOptions.length, '--seg-index': Math.max(0, unreadBadgeOptions.findIndex(o => o.id === (settings.unreadBadgeMode ?? 'off'))) }"
@@ -929,9 +929,9 @@ onUnmounted(() => {
         <span class="opacity-value"><StatNumber :value="Math.round(settings.islandScale * 100)" unit="%" :size="16" inline /></span>
       </div>
 
-      <div class="section-subtitle">面板尺寸<HintTip text="自由切换紧凑 / 标准 / 宽适，或微调面板宽高，调整后立即生效并居中对齐灵动岛" /></div>
+      <div class="section-subtitle panel-size-subtitle">面板尺寸<HintTip text="自由切换紧凑 / 标准 / 宽适，或微调面板宽高，调整后立即生效并居中对齐灵动岛" /></div>
       <div
-        class="mode-toggle"
+        class="mode-toggle panel-size-toggle"
         role="group"
         aria-label="面板尺寸预设"
         :style="{ '--seg-count': PANEL_SIZE_PRESETS.length, '--seg-index': Math.max(0, activePanelPresetIndex) }"
@@ -1033,7 +1033,27 @@ onUnmounted(() => {
           <span v-if="isRecording" class="recording-hint">按下组合键...</span>
           <span v-else>{{ formatShortcut(settings.shortcutKey) }}</span>
         </button>
-        <span class="shortcut-hint" v-if="!isRecording">推荐 Ctrl+P / Alt+Space，Esc 关闭面板</span>
+        <div class="shortcut-quick-actions">
+          <button
+            v-if="settings.shortcutKey !== 'Control+Alt+F'"
+            type="button"
+            class="shortcut-chip-btn"
+            title="切换为不易与游戏冲突的 Ctrl+Alt+F"
+            @click="settings.shortcutKey = 'Control+Alt+F'"
+          >
+            防冲突键
+          </button>
+          <button
+            v-if="settings.shortcutKey"
+            type="button"
+            class="shortcut-chip-btn"
+            title="彻底关闭全局快捷键（仅点击灵动岛或托盘打开）"
+            @click="settings.shortcutKey = ''"
+          >
+            停用
+          </button>
+        </div>
+        <span class="shortcut-hint" v-if="!isRecording">全屏游戏时会自动释放快捷键；若窗口化游戏冲突可点「防冲突键」或「停用」</span>
       </div>
     </div>
 
@@ -2080,6 +2100,50 @@ onUnmounted(() => {
 
 .motto-hint {
   margin-top: 4px;
+}
+
+.unread-badge-row {
+  margin-top: 0;
+  padding: 2px 0 10px;
+  border-bottom: 1px solid var(--v2-line-soft);
+  margin-bottom: 6px;
+}
+
+.panel-size-subtitle {
+  margin-top: 14px;
+  margin-bottom: 8px;
+}
+
+.panel-size-toggle {
+  margin-bottom: 12px;
+}
+
+.shortcut-quick-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.shortcut-chip-btn {
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 6px;
+  border: 1px solid var(--v2-line);
+  background: var(--ui-well);
+  color: var(--v2-secondary);
+  font-family: inherit;
+  font-size: 10.5px;
+  font-weight: 550;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+
+.shortcut-chip-btn:hover {
+  background: var(--ui-hover);
+  color: var(--v2-ink);
+  border-color: color-mix(in srgb, var(--v2-accent) 32%, var(--v2-line));
 }
 
 .inapp-update-progress {
