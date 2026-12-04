@@ -1368,9 +1368,7 @@ function handleDoneTask(taskId: string, event?: MouseEvent) {
 }
 
 .focus-task-item.is-running {
-  background-color: color-mix(in srgb, var(--active-color) 10%, var(--v2-surface));
-  background-image: repeating-conic-gradient(color-mix(in srgb, var(--active-color) 6%, transparent) 0% 25%, transparent 0% 50%);
-  background-size: 6px 6px;
+  background: color-mix(in srgb, var(--active-color) 10%, var(--v2-surface));
   border-color: color-mix(in srgb, var(--active-color) 32%, var(--v2-line));
 }
 

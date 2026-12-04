@@ -53,6 +53,11 @@ for (const file of files) {
     errors.push(`${rel}: shifted breakpoint found; use 349/389/399`)
   }
 
+  // 禁止残留噪点棋盘格底纹
+  if (/repeating-conic-gradient/.test(text)) {
+    errors.push(`${rel}: repeating-conic-gradient checkerboard dither is forbidden`)
+  }
+
   // 只警告，不阻断：仍有少量旧白色文字/边框需要人工看
   if (/(?<![-\w])color:\s*(#fff|#ffffff|white|rgba\(255,\s*255,\s*255)/i.test(text)) {
     warnings.push(`${rel}: raw white text color remains`)
@@ -88,6 +93,37 @@ if (/capsule-glass-fx/.test(islandTemplate)) {
 }
 if (!/const BASE_HEIGHT = 35/.test(island)) {
   errors.push('Island.vue: island height must stay 35 (one size down from 38)')
+}
+// v3.0.0 黄金设计基线守护：禁止擅自破坏灵动岛与面板核心手感和进度环结构
+if (!/backdrop-filter:\s*blur\(16px\)\s*saturate\(1\.15\)/.test(island)) {
+  errors.push('Island.vue: must preserve v3.0.0 backdrop-filter: blur(16px) saturate(1.15) on .capsule-shell')
+}
+if (!/width 0\.42s cubic-bezier\(0\.22, 1\.06, 0\.36, 1\)/.test(island)) {
+  errors.push('Island.vue: must preserve v3.0.0 0.42s organic morph curve on .capsule-shell')
+}
+if (!/width 0\.32s cubic-bezier\(0\.32, 0\.04, 0\.24, 1\)/.test(island)) {
+  errors.push('Island.vue: must preserve v3.0.0 0.32s strip retract curve on .capsule-shell.strip-mode')
+}
+const pocketCloseIdx = islandTemplate.indexOf('</Transition>\n\n                            <!-- 专注进度环')
+const progressRingIdx = islandTemplate.indexOf('class="progress-ring"')
+if (progressRingIdx === -1 || (pocketCloseIdx !== -1 && progressRingIdx < pocketCloseIdx)) {
+  errors.push('Island.vue: <svg class="progress-ring"> must stay outside pocket-swap Transition')
+}
+
+const panelApp = readFileSync(join(root, 'src/panel/PanelApp.vue'), 'utf8')
+if (!/const PANEL_CLOSE_DURATION = 235/.test(panelApp)) {
+  errors.push('PanelApp.vue: PANEL_CLOSE_DURATION must stay 235 (v3.0.0 golden baseline)')
+}
+if (!/animation:\s*panel-open 400ms cubic-bezier\(0\.22, 1, 0\.36, 1\) both/.test(panelApp)) {
+  errors.push('PanelApp.vue: panel-open must preserve v3.0.0 400ms organic unfold curve')
+}
+if (!/animation:\s*panel-close 235ms cubic-bezier\(0\.32, 0\.04, 0\.24, 1\) both/.test(panelApp)) {
+  errors.push('PanelApp.vue: panel-close must preserve v3.0.0 235ms retract curve')
+}
+
+const dockMode = readFileSync(join(root, 'src/composables/useDockMode.ts'), 'utf8')
+if (/\|\|\s*\(dragNear\.value/.test(dockMode)) {
+  errors.push('useDockMode.ts: forceExpanded must use fileDragActive, never speculative dragNear')
 }
 
 console.log('Visual guards:')

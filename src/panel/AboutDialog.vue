@@ -116,13 +116,14 @@ const versionLabel = computed(() => `v${appVersion.value || '3.1.0'}`)
 
 function handleKeydown(event: KeyboardEvent) {
   if (event.key === 'Escape') {
+    event.preventDefault()
     event.stopPropagation()
     emit('close')
   }
 }
 
 onMounted(async () => {
-  window.addEventListener('keydown', handleKeydown)
+  window.addEventListener('keydown', handleKeydown, true)
   try {
     appName.value = await getName()
     appVersion.value = await getVersion()
@@ -133,7 +134,7 @@ onMounted(async () => {
 })
 
 onBeforeUnmount(() => {
-  window.removeEventListener('keydown', handleKeydown)
+  window.removeEventListener('keydown', handleKeydown, true)
   if (logoTapResetTimer !== null) window.clearTimeout(logoTapResetTimer)
 })
 

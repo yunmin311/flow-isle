@@ -191,8 +191,18 @@ const SPECTRUM_BARS = [42, 76, 58, 92, 66, 84, 52, 96, 70, 82, 48, 64]
       <BackButton @click="emit('back')" />
       <span class="radio-heading">专注电台</span>
       <div class="tuner-steppers" role="group" aria-label="快速切台">
-        <button type="button" class="step-btn" title="上一台" aria-label="上一台" @click="stepStation(-1)">‹</button>
-        <button type="button" class="step-btn" title="下一台" aria-label="下一台" @click="stepStation(1)">›</button>
+        <button type="button" class="step-btn" title="上一台" aria-label="上一台" @click="stepStation(-1)">
+          <svg width="12" height="12" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+            <rect x="2.5" y="3.5" width="1.8" height="9" rx="0.9" />
+            <path d="M12.8 3.7a.8.8 0 0 0-1.22-.68L5.3 7.32a.8.8 0 0 0 0 1.36l6.28 4.3a.8.8 0 0 0 1.22-.68V3.7z" />
+          </svg>
+        </button>
+        <button type="button" class="step-btn" title="下一台" aria-label="下一台" @click="stepStation(1)">
+          <svg width="12" height="12" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+            <path d="M3.2 3.7a.8.8 0 0 1 1.22-.68l6.28 4.3a.8.8 0 0 1 0 1.36l-6.28 4.3A.8.8 0 0 1 3.2 12.3V3.7z" />
+            <rect x="11.7" y="3.5" width="1.8" height="9" rx="0.9" />
+          </svg>
+        </button>
       </div>
       <button
         type="button"
@@ -506,29 +516,29 @@ const SPECTRUM_BARS = [42, 76, 58, 92, 66, 84, 52, 96, 70, 82, 48, 64]
 .tuner-steppers {
   display: inline-flex;
   align-items: center;
-  border-radius: 8px;
-  border: 1px solid var(--v2-line-soft);
-  background: var(--ui-well);
-  overflow: hidden;
+  gap: 2px;
+  height: 28px;
+  padding: 2px;
+  border-radius: 9px;
+  border: 1px solid var(--v2-line);
+  background: var(--v2-surface);
+  box-shadow: inset 0 1px 0 var(--v2-specular);
+  box-sizing: border-box;
 }
 
 .step-btn {
   width: 24px;
-  height: 24px;
+  height: 22px;
+  padding: 0;
   border: 0;
+  border-radius: 6px;
   background: transparent;
   color: var(--v2-secondary);
-  font-size: 14px;
-  line-height: 1;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  transition: background-color 140ms ease, color 140ms ease;
-}
-
-.step-btn + .step-btn {
-  border-left: 1px solid var(--v2-line-soft);
+  transition: background-color 140ms ease, color 140ms ease, transform 100ms ease;
 }
 
 .step-btn:hover {
@@ -536,15 +546,20 @@ const SPECTRUM_BARS = [42, 76, 58, 92, 66, 84, 52, 96, 70, 82, 48, 64]
   color: var(--v2-ink);
 }
 
+.step-btn:active {
+  transform: scale(0.92);
+}
+
 .import-toggle-btn {
-  height: 24px;
-  padding: 0 9px;
-  border-radius: 8px;
-  border: 1px solid var(--v2-line-soft);
-  background: var(--ui-well);
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 9px;
+  border: 1px solid var(--v2-line);
+  background: var(--v2-surface);
+  box-shadow: inset 0 1px 0 var(--v2-specular);
   color: var(--v2-secondary);
   font-family: inherit;
-  font-size: 11px;
+  font-size: 11.5px;
   font-weight: 550;
   cursor: pointer;
   transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
@@ -695,9 +710,7 @@ const SPECTRUM_BARS = [42, 76, 58, 92, 66, 84, 52, 96, 70, 82, 48, 64]
   margin-left: auto;
   padding: 1px 6px;
   border-radius: 4px;
-  background-color: var(--v2-accent-soft);
-  background-image: repeating-conic-gradient(color-mix(in srgb, var(--v2-accent) 11%, transparent) 0% 25%, transparent 0% 50%);
-  background-size: 4px 4px;
+  background: var(--v2-accent-soft);
   color: var(--v2-accent);
   font-size: 9.5px;
   font-weight: 600;
@@ -947,9 +960,7 @@ const SPECTRUM_BARS = [42, 76, 58, 92, 66, 84, 52, 96, 70, 82, 48, 64]
   flex-shrink: 0;
   padding: 2px 6px;
   border-radius: 4px;
-  background-color: color-mix(in srgb, var(--v2-danger, #c44a3f) 14%, transparent);
-  background-image: repeating-conic-gradient(color-mix(in srgb, var(--v2-danger, #c44a3f) 11%, transparent) 0% 25%, transparent 0% 50%);
-  background-size: 4px 4px;
+  background: color-mix(in srgb, var(--v2-danger, #c44a3f) 14%, transparent);
   border: 1px solid color-mix(in srgb, var(--v2-danger, #c44a3f) 34%, transparent);
   color: var(--v2-danger, #c44a3f);
   font-size: 9px;

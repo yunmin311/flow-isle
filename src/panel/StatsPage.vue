@@ -540,8 +540,16 @@ function steppedBarHeight(pomodoros: number): string {
 
             <div v-if="chartMode === 'heatmap'" class="heat-tools">
               <span class="month-label">{{ monthYear }}</span>
-              <button type="button" class="mini-nav-btn" aria-label="上一月" @click="prevMonth">‹</button>
-              <button type="button" class="mini-nav-btn" aria-label="下一月" @click="nextMonth">›</button>
+              <button type="button" class="mini-nav-btn" aria-label="上一月" title="上一月" @click="prevMonth">
+                <svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M10 3.5L5.5 8l4.5 4.5" />
+                </svg>
+              </button>
+              <button type="button" class="mini-nav-btn" aria-label="下一月" title="下一月" @click="nextMonth">
+                <svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M6 3.5L10.5 8 6 12.5" />
+                </svg>
+              </button>
             </div>
             <span v-else class="rhythm-sub">单位：番茄数</span>
           </div>

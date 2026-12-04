@@ -41,9 +41,9 @@ const { settings, applyExternalSettings } = useSettings();
 const { selectedCompanion, applyExternalCompanionState } = useCompanion();
 const {
     dockCollapsed,
-    dragNear,
     rightClickNonce,
     setIslandInteractive,
+    setFileDragActive,
     stripProgress,
     stripColor,
     DOCK_STRIP_WINDOW_H,
@@ -210,11 +210,6 @@ async function reportPeekLayout() {
 // 面板是否打开（用于确保面板可见时舞台始终穿透，不挡住面板顶部按钮）
 const panelOpen = ref(false);
 
-// Stage 1: 拖着文件靠近屏幕顶部区域时的磁吸预热态（右键指挥卡展开期绝不触发，避免卡片内点击误收起！）
-const dragApproach = computed(
-    () => dragNear.value && !liveCardOpen.value && !fileDragHover.value && !panelOpen.value && !showStrip.value,
-);
-
 const canShowLiveCard = computed(
     () =>
         !panelOpen.value &&
@@ -227,9 +222,18 @@ const canShowLiveCard = computed(
 
 const showHoverMorph = computed(() => canShowLiveCard.value && liveCardOpen.value);
 
+watch(
+    fileDragHover,
+    (active) => {
+        setFileDragActive(active);
+    },
+    { immediate: true },
+);
+
 function closeLiveCard() {
     liveCardOpen.value = false;
     setIslandInteractive(false);
+    setFileDragActive(false);
 }
 
 // 右键点击灵动岛：唤出双栏实景微卡
@@ -316,7 +320,6 @@ watch(
         () => activeBaseWidth.value,
         showHoverMorph,
         fileDragHover,
-        dragApproach,
         dropSettledLabel,
         notificationType,
         systemPeek,
@@ -324,7 +327,7 @@ watch(
     ],
     () => {
         nextTick(reportLayout);
-        window.setTimeout(reportLayout, 230);
+        window.setTimeout(reportLayout, 440);
     },
 );
 
@@ -556,6 +559,7 @@ async function onDropSettledClick() {
     }
     dropSettledLabel.value = null;
     setIslandInteractive(false);
+    setFileDragActive(false);
     try {
         await emitTo("panel", "open-clipboard", { tab: "files" });
     } finally {
@@ -845,13 +849,12 @@ const notchWidth = computed(() => NOTCH_WIDTH * (settings.value.islandScale ?? 1
 
 const cardScale = computed(() => Math.min(settings.value.islandScale ?? 1, 1.12));
 
-// 单体物理形变目标尺寸（右键详尽双栏指挥卡 / 四段磁吸文件口袋 / 内联回执）
+// 单体物理形变目标尺寸（右键详尽双栏指挥卡 / 磁吸文件口袋 / 内联回执）
 const shellWidth = computed(() => {
     const scale = settings.value.islandScale ?? 1;
     if (showStrip.value) return notchWidth.value;
     if (fileDragHover.value) return 368 * scale;
     if (showHoverMorph.value) return 486 * cardScale.value;
-    if (dragApproach.value) return (activeBaseWidth.value + 22) * scale;
     if (dropSettledLabel.value) return 348 * scale;
     return capsuleWidth.value;
 });
@@ -861,7 +864,6 @@ const shellHeight = computed(() => {
     if (showStrip.value) return DOCK_STRIP_WINDOW_H * scale;
     if (fileDragHover.value) return 94 * scale;
     if (showHoverMorph.value) return 238 * cardScale.value;
-    if (dragApproach.value) return (BASE_HEIGHT + 7) * scale;
     return capsuleHeight.value;
 });
 
@@ -870,7 +872,6 @@ const shellBorderRadius = computed(() => {
     if (showStrip.value) return "0 0 10px 10px";
     if (fileDragHover.value) return `${24 * scale}px`;
     if (showHoverMorph.value) return `${22 * cardScale.value}px`;
-    if (dragApproach.value) return `${((BASE_HEIGHT + 7) / 2) * scale}px`;
     return `${capsuleRadius.value}px`;
 });
 
@@ -942,7 +943,7 @@ function runPanelMotion(phase: "open" | "close") {
     panelMotionTimer = window.setTimeout(() => {
         panelMotionState.value = "idle";
         panelMotionTimer = null;
-    }, phase === "open" ? 185 : 145);
+    }, phase === "open" ? 390 : 250);
 }
 
 function stopLocalCountdown() {
@@ -1224,6 +1225,7 @@ onUnmounted(() => {
     clearSystemPeekTimer();
     systemPeekQueue.length = 0;
     setIslandInteractive(false);
+    setFileDragActive(false);
     void invoke("clear_peek_layout").catch(() => {});
     unlisten?.();
     unlistenSettings?.();
@@ -1281,7 +1283,6 @@ onUnmounted(() => {
                         'has-unread': visibleUnreadCount > 0 && state === 'idle',
                         'strip-mode': showStrip,
                         'is-hover-morph': showHoverMorph,
-                        'is-drag-approach': dragApproach,
                         'is-file-pocket': fileDragHover,
                         'is-drop-settled': Boolean(dropSettledLabel),
                     }"
@@ -1385,7 +1386,7 @@ onUnmounted(() => {
                                     @close="closeLiveCard"
                                 />
 
-                                <!-- 常规态 / 靠近预热态 -->
+                                <!-- 常规态：v3.0.0 原生待机 / 专注胶囊 -->
                                 <div v-else key="normal" class="capsule-morph-stack">
                                     <div class="capsule-top-row">
                                         <Transition name="island-phase">
@@ -1404,30 +1405,32 @@ onUnmounted(() => {
                                                 :unread-count="visibleUnreadCount"
                                             />
                                         </Transition>
-                                        <svg
-                                            v-if="!dragApproach"
-                                            class="progress-ring"
-                                            :viewBox="`0 0 ${ringBoxWidth} ${ringBoxHeight}`"
-                                            :style="{ width: `${ringBoxWidth}px`, height: `${ringBoxHeight}px` }"
-                                            preserveAspectRatio="none"
-                                            aria-hidden="true"
-                                        >
-                                            <path
-                                                v-if="state === 'focus' || state === 'break'"
-                                                class="ring-track"
-                                                :d="ringPath"
-                                                pathLength="1"
-                                            />
-                                            <path
-                                                class="ring-progress"
-                                                :class="{ 'ring-pouring': ringPourFromStrip }"
-                                                :d="ringPath"
-                                                pathLength="1"
-                                            />
-                                        </svg>
                                     </div>
                                 </div>
                             </Transition>
+
+                            <!-- 专注进度环直挂 .capsule-body，避免被 pocket-swap 卸载导致进度跳变或丢失灌注动效 -->
+                            <svg
+                                v-show="!fileDragHover && !showHoverMorph && !dropSettledLabel"
+                                class="progress-ring"
+                                :viewBox="`0 0 ${ringBoxWidth} ${ringBoxHeight}`"
+                                :style="{ width: `${ringBoxWidth}px`, height: `${ringBoxHeight}px` }"
+                                preserveAspectRatio="none"
+                                aria-hidden="true"
+                            >
+                                <path
+                                    v-if="state === 'focus' || state === 'break'"
+                                    class="ring-track"
+                                    :d="ringPath"
+                                    pathLength="1"
+                                />
+                                <path
+                                    class="ring-progress"
+                                    :class="{ 'ring-pouring': ringPourFromStrip }"
+                                    :d="ringPath"
+                                    pathLength="1"
+                                />
+                            </svg>
 
                             <!-- Stage 3: 松手吸入微光波纹 -->
                             <span v-if="dropAbsorbing" class="drop-absorb-ripple" aria-hidden="true" />
@@ -1466,21 +1469,21 @@ onUnmounted(() => {
 }
 
 .strip-morph-enter-active {
-    transition: opacity 130ms var(--ease-out-crisp, cubic-bezier(0.16, 1, 0.3, 1)), transform 145ms var(--ease-out-crisp, cubic-bezier(0.16, 1, 0.3, 1));
+    transition: opacity 280ms ease 90ms, transform 340ms cubic-bezier(0.22, 1, 0.36, 1) 70ms;
 }
 
 .strip-morph-leave-active {
-    transition: opacity 95ms var(--ease-exit, cubic-bezier(0.32, 0, 0.67, 0)), transform 110ms var(--ease-exit, cubic-bezier(0.32, 0, 0.67, 0));
+    transition: opacity 220ms ease, transform 280ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .strip-morph-enter-from {
     opacity: 0;
-    transform: translate3d(0, 2px, 0) scaleX(1.12) scaleY(0.85);
+    transform: translate3d(0, 3px, 0) scaleX(1.35) scaleY(0.7);
 }
 
 .strip-morph-leave-to {
     opacity: 0;
-    transform: translate3d(0, -3px, 0) scaleX(1.18) scaleY(0.75);
+    transform: translate3d(0, -6px, 0) scaleX(1.65) scaleY(0.45);
 }
 
 .capsule-body {
@@ -1490,38 +1493,38 @@ onUnmounted(() => {
 }
 
 .capsule-body-morph-enter-active {
-    transition: opacity 140ms var(--ease-out-crisp, cubic-bezier(0.16, 1, 0.3, 1)), transform 155ms var(--ease-out-crisp, cubic-bezier(0.16, 1, 0.3, 1));
+    transition: opacity 320ms ease 85ms, transform 400ms cubic-bezier(0.22, 1.06, 0.36, 1) 50ms;
 }
 
 .capsule-body-morph-leave-active {
-    transition: opacity 95ms var(--ease-exit, cubic-bezier(0.32, 0, 0.67, 0)), transform 110ms var(--ease-exit, cubic-bezier(0.32, 0, 0.67, 0));
+    transition: opacity 200ms ease, transform 240ms cubic-bezier(0.4, 0, 0.6, 1);
 }
 
 .capsule-body-morph-enter-from {
     opacity: 0;
-    transform: translate3d(0, -3px, 0) scale(0.96);
+    transform: translate3d(0, -4px, 0) scale(0.9);
 }
 
 .capsule-body-morph-leave-to {
     opacity: 0;
-    transform: translate3d(0, -3px, 0) scale(0.96);
+    transform: translate3d(0, -4px, 0) scale(0.92);
 }
 
 .island-phase-enter-active,
 .island-phase-leave-active {
     position: absolute;
     inset: 0;
-    transition: opacity 165ms var(--ease-out-crisp, cubic-bezier(0.16, 1, 0.3, 1)), transform 175ms var(--ease-out-crisp, cubic-bezier(0.16, 1, 0.3, 1));
+    transition: opacity 320ms cubic-bezier(0.22, 1, 0.36, 1), transform 340ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .island-phase-enter-from {
     opacity: 0;
-    transform: translate3d(0, 3px, 0);
+    transform: translate3d(0, 5px, 0) scale(0.97);
 }
 
 .island-phase-leave-to {
     opacity: 0;
-    transform: translate3d(0, -3px, 0);
+    transform: translate3d(0, -5px, 0) scale(0.97);
 }
 
 .capsule-shell :deep(.dock-strip) {
@@ -1772,17 +1775,17 @@ onUnmounted(() => {
 }
 
 .pocket-swap-enter-active {
-    transition: opacity 130ms var(--ease-out-crisp, cubic-bezier(0.16, 1, 0.3, 1)), transform 150ms var(--ease-out-crisp, cubic-bezier(0.16, 1, 0.3, 1));
+    transition: opacity 210ms cubic-bezier(0.22, 1, 0.36, 1) 40ms, transform 240ms cubic-bezier(0.22, 1, 0.36, 1) 30ms;
 }
 
 .pocket-swap-leave-active {
-    transition: opacity 75ms var(--ease-exit, cubic-bezier(0.32, 0, 0.67, 0));
+    transition: opacity 140ms ease;
     pointer-events: none;
 }
 
 .pocket-swap-enter-from {
     opacity: 0;
-    transform: translate3d(0, -3px, 0) scale(0.98);
+    transform: translate3d(0, -4px, 0) scale(0.97);
 }
 
 .pocket-swap-leave-to {
@@ -1791,17 +1794,12 @@ onUnmounted(() => {
 
 .capsule-shell.is-hover-morph {
     border-color: color-mix(in srgb, var(--v2-accent) 28%, var(--panel-shell-border));
-}
-
-.capsule-shell.is-drag-approach {
-    border-color: color-mix(in srgb, var(--v2-accent) 52%, var(--panel-shell-border));
-    box-shadow:
-        var(--island-shell-edge),
-        0 0 0 2px color-mix(in srgb, var(--v2-accent) 22%, transparent);
-}
-
-.capsule-shell.is-drag-approach .capsule-top-row {
-    margin: auto 0;
+    transition:
+        width 0.3s cubic-bezier(0.22, 1.04, 0.36, 1),
+        height 0.3s cubic-bezier(0.22, 1.04, 0.36, 1),
+        border-radius 0.3s cubic-bezier(0.22, 1.04, 0.36, 1),
+        background 0.28s ease,
+        border-color 0.24s ease;
 }
 
 .capsule-shell.is-file-pocket {
@@ -1824,17 +1822,19 @@ onUnmounted(() => {
 }
 
 .capsule-shell {
-    /* V2：整体矿石玻璃壳，批判性阻尼紧致形变（175ms 无果冻回弹，跟手利落） */
+    /* v3.0.0 黄金基线：矿石玻璃壳 + 液体表面张力弹性形变 */
     background: var(--panel-ambient-bg), var(--island-shell-bg, var(--v2-shell));
     border: 1px solid var(--panel-shell-border);
     box-shadow: var(--island-shell-edge);
+    backdrop-filter: blur(16px) saturate(1.15);
+    -webkit-backdrop-filter: blur(16px) saturate(1.15);
     overflow: clip;
     transition:
-        width var(--motion-morph-in, 175ms) var(--ease-out-crisp, cubic-bezier(0.16, 1, 0.3, 1)),
-        height var(--motion-morph-in, 175ms) var(--ease-out-crisp, cubic-bezier(0.16, 1, 0.3, 1)),
-        border-radius var(--motion-morph-in, 175ms) var(--ease-out-crisp, cubic-bezier(0.16, 1, 0.3, 1)),
-        background 160ms ease,
-        border-color 140ms ease;
+        width 0.42s cubic-bezier(0.22, 1.06, 0.36, 1),
+        height 0.42s cubic-bezier(0.22, 1.06, 0.36, 1),
+        border-radius 0.42s cubic-bezier(0.22, 1.06, 0.36, 1),
+        background 0.42s ease,
+        border-color 0.36s ease;
     contain: layout style;
 }
 
@@ -1883,12 +1883,12 @@ onUnmounted(() => {
 }
 
 .capsule-shell.strip-mode {
-    /* 收回刘海：干脆利落收束（140ms 零拖尾） */
+    /* v3.0.0 黄金基线：收回刘海，保留液体表面张力回拉节奏 */
     transition:
-        width var(--motion-morph-out, 140ms) var(--ease-exit, cubic-bezier(0.32, 0, 0.67, 0)),
-        height var(--motion-morph-out, 140ms) var(--ease-exit, cubic-bezier(0.32, 0, 0.67, 0)),
-        border-radius var(--motion-morph-out, 140ms) var(--ease-exit, cubic-bezier(0.32, 0, 0.67, 0)),
-        background 160ms ease;
+        width 0.32s cubic-bezier(0.32, 0.04, 0.24, 1),
+        height 0.32s cubic-bezier(0.32, 0.04, 0.24, 1),
+        border-radius 0.32s cubic-bezier(0.32, 0.04, 0.24, 1),
+        background 0.36s ease;
     background: var(--island-shell-bg, var(--v2-shell));
 }
 
@@ -1921,12 +1921,12 @@ onUnmounted(() => {
 
 .panel-launching {
     will-change: transform;
-    animation: island-release 170ms var(--ease-out-crisp, cubic-bezier(0.16, 1, 0.3, 1)) both;
+    animation: island-release 380ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .panel-receiving {
     will-change: transform;
-    animation: island-receive 140ms var(--ease-out-crisp, cubic-bezier(0.16, 1, 0.3, 1)) both;
+    animation: island-receive 250ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 @keyframes island-release {
@@ -1934,8 +1934,12 @@ onUnmounted(() => {
         transform: translate3d(0, 0, 0) scale(1, 1);
     }
 
-    45% {
-        transform: translate3d(0, 1.5px, 0) scale(0.985, 0.96);
+    36% {
+        transform: translate3d(0, 2px, 0) scale(0.972, 0.94);
+    }
+
+    74% {
+        transform: translate3d(0, -0.5px, 0) scale(1.008, 1.012);
     }
 
     100% {
@@ -1948,8 +1952,12 @@ onUnmounted(() => {
         transform: translate3d(0, 0, 0) scale(1, 1);
     }
 
-    45% {
-        transform: translate3d(0, -1px, 0) scale(0.985, 0.965);
+    42% {
+        transform: translate3d(0, -1px, 0) scale(0.968, 0.93);
+    }
+
+    80% {
+        transform: translate3d(0, 0.5px, 0) scale(1.006, 1.008);
     }
 
     100% {

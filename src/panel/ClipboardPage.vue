@@ -523,7 +523,7 @@ async function handleClearUnpinned() {
   border: 1px solid color-mix(in srgb, var(--v2-accent) 22%, var(--v2-line));
   box-shadow: var(--floating-pill-shadow);
   transform: translate3d(calc(var(--seg-index, 0) * 100%), 0, 0);
-  transition: transform var(--motion-control, 155ms) var(--ease-control, cubic-bezier(0.2, 0, 0, 1));
+  transition: transform 220ms cubic-bezier(0.22, 1.06, 0.36, 1);
   pointer-events: none;
   z-index: 0;
 }

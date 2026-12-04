@@ -120,6 +120,8 @@ function onClickOutside(event: MouseEvent) {
 
 function onKeydown(event: KeyboardEvent) {
   if (event.key === 'Escape' && isOpen.value) {
+    event.preventDefault()
+    event.stopPropagation()
     close()
   }
 }

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
+import { ref, computed, nextTick, onMounted, onBeforeUnmount } from 'vue'
 import { useTasks, isTaskDoneOnDate, isRepeatEnded, formatRepeatLabel, todayString, type Task, type RepeatOptions } from '../composables/useTasks'
 import { useTaskGroups } from '../composables/useTaskGroups'
 import { useTimerBridge } from '../composables/useTimerBridge'
@@ -39,6 +39,7 @@ const {
 // --- State ---
 const editingTitle = ref(false)
 const titleInput = ref('')
+const titleInputRef = ref<HTMLInputElement | null>(null)
 const showDatePicker = ref(false)
 const showGroupDropdown = ref(false)
 const showRepeatMenu = ref(false)
@@ -73,6 +74,10 @@ function startEditTitle() {
   if (!task.value) return
   titleInput.value = task.value.title
   editingTitle.value = true
+  nextTick(() => {
+    titleInputRef.value?.focus()
+    titleInputRef.value?.select()
+  })
 }
 
 function saveTitle() {
@@ -190,7 +195,10 @@ function onClickOutside() {
 
 function onKeydown(e: KeyboardEvent) {
   if (e.key === 'Escape') {
-    if (showDeleteConfirm.value) {
+    e.preventDefault()
+    if (editingTitle.value) {
+      cancelEditTitle()
+    } else if (showDeleteConfirm.value) {
       showDeleteConfirm.value = false
     } else if (showRepeatMenu.value) {
       showRepeatMenu.value = false
@@ -252,12 +260,12 @@ onBeforeUnmount(() => {
 
         <div v-if="editingTitle" class="title-edit-wrapper" @click.stop>
           <input
+            ref="titleInputRef"
             v-model="titleInput"
             class="title-edit-input"
-            @keydown.enter="saveTitle"
-            @keydown.escape="cancelEditTitle"
+            @keydown.enter.prevent="saveTitle"
+            @keydown.escape.stop.prevent="cancelEditTitle"
             @blur="saveTitle"
-            autofocus
           />
         </div>
         <div v-else class="title-display" @click="startEditTitle">
@@ -680,9 +688,7 @@ onBeforeUnmount(() => {
   gap: 5px;
   padding: 3px 8px;
   border-radius: 8px;
-  background-color: color-mix(in srgb, var(--v2-accent) 10%, var(--v2-popover));
-  background-image: repeating-conic-gradient(color-mix(in srgb, var(--v2-accent) 7%, transparent) 0% 25%, transparent 0% 50%);
-  background-size: 6px 6px;
+  background: color-mix(in srgb, var(--v2-accent) 10%, var(--v2-popover));
   border: 1px solid color-mix(in srgb, var(--v2-accent) 30%, var(--v2-line));
   box-shadow: inset 0 1px 0 var(--v2-specular);
   flex-shrink: 0;

@@ -506,6 +506,13 @@ function closeContextMenu() {
   contextMenu.value = null
 }
 
+function contextEditDetail() {
+  if (!contextMenu.value) return
+  const taskId = contextMenu.value.taskId
+  closeContextMenu()
+  emit('viewDetail', taskId)
+}
+
 function contextSetDate(dateStr: string) {
   if (!contextMenu.value) return
   updateTask(contextMenu.value.taskId, { dueDate: dateStr })
@@ -584,12 +591,21 @@ const selectedGroupLabel = computed(() => {
 function onKeydown(e: KeyboardEvent) {
   if (e.key === 'Escape') {
     if (selectionMode.value) {
+      e.preventDefault()
       selectionMode.value = false
       selectedIds.value = new Set()
     } else if (showGroupDialog.value) {
+      e.preventDefault()
       showGroupDialog.value = false
     } else if (contextMenu.value) {
+      e.preventDefault()
       closeContextMenu()
+    } else if (showDatePicker.value || showGroupDropdown.value || showRepeatMenu.value || showTabsDropdown.value) {
+      e.preventDefault()
+      showDatePicker.value = false
+      showGroupDropdown.value = false
+      showRepeatMenu.value = false
+      showTabsDropdown.value = false
     }
   }
 }
@@ -1042,6 +1058,8 @@ onBeforeUnmount(() => {
         @click.stop
       >
         <template v-if="!contextMenu.completed">
+          <button class="context-menu-item" @click="contextEditDetail">编辑任务详情</button>
+          <div class="context-menu-divider"></div>
           <template v-if="!contextMenu.repeat">
             <button class="context-menu-item" @click="contextSetDate(formatDateStr(new Date()))">今天到期</button>
             <button class="context-menu-item" @click="contextSetDate(formatDateStr(new Date(new Date().setDate(new Date().getDate() + 1))))">明天到期</button>
@@ -1497,9 +1515,7 @@ onBeforeUnmount(() => {
 }
 
 .task-card.is-running {
-  background-color: color-mix(in srgb, var(--v2-accent) 11%, var(--v2-surface));
-  background-image: repeating-conic-gradient(color-mix(in srgb, var(--v2-accent) 6%, transparent) 0% 25%, transparent 0% 50%);
-  background-size: 6px 6px;
+  background: color-mix(in srgb, var(--v2-accent) 10%, var(--v2-surface));
   border-color: color-mix(in srgb, var(--v2-accent) 36%, var(--v2-line));
   border-left: 3px solid var(--v2-accent);
   padding: 8px 10px;
@@ -1672,9 +1688,7 @@ onBeforeUnmount(() => {
   gap: 6px;
   padding: 4px 8px;
   border-radius: 8px;
-  background-color: color-mix(in srgb, var(--v2-accent) 10%, var(--v2-popover));
-  background-image: repeating-conic-gradient(color-mix(in srgb, var(--v2-accent) 7%, transparent) 0% 25%, transparent 0% 50%);
-  background-size: 6px 6px;
+  background: color-mix(in srgb, var(--v2-accent) 10%, var(--v2-popover));
   border: 1px solid color-mix(in srgb, var(--v2-accent) 30%, var(--v2-line));
   box-shadow: inset 0 1px 0 var(--v2-specular), 0 2px 8px var(--v2-shadow);
   flex-shrink: 0;

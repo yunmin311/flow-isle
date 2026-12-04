@@ -207,7 +207,7 @@ export function useMemos() {
     return category
   }
 
-  function updateCategory(id: string, name: string): boolean {
+  function updateCategory(id: string, name: string, color?: string): boolean {
     const trimmedName = name.trim()
     if (!trimmedName) return false
     const category = categories.value.find(c => c.id === id)
@@ -215,6 +215,7 @@ export function useMemos() {
     const existing = categories.value.find(c => c.name === trimmedName && c.id !== id)
     if (existing) return false
     category.name = trimmedName
+    if (color) category.color = color
     return true
   }
 

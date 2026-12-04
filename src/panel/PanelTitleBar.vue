@@ -115,6 +115,7 @@ const displayIcon = computed(() => props.icon ?? fallbackIcon)
         class="search-input"
         :placeholder="searchPlaceholder || '搜索当前分类...'"
         @input="emit('update:searchQuery', ($event.target as HTMLInputElement).value)"
+        @keydown.esc.stop.prevent="searchQuery ? emit('update:searchQuery', '') : ($event.target as HTMLInputElement).blur()"
       />
       <button
         v-if="searchQuery"

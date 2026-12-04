@@ -506,9 +506,7 @@ function handleCloseCategoryDialog() {
 }
 
 .memo-item.is-pinned {
-  background-color: color-mix(in srgb, var(--v2-accent) 8%, var(--v2-surface));
-  background-image: repeating-conic-gradient(color-mix(in srgb, var(--v2-accent) 6%, transparent) 0% 25%, transparent 0% 50%);
-  background-size: 6px 6px;
+  background: color-mix(in srgb, var(--v2-accent) 8%, var(--v2-surface));
   border-color: color-mix(in srgb, var(--v2-accent) 36%, var(--v2-line));
   box-shadow: inset 0 1px 0 var(--v2-specular), inset 3px 0 0 var(--v2-accent);
 }
@@ -613,9 +611,7 @@ function handleCloseCategoryDialog() {
   font-size: 10px;
   font-weight: 600;
   color: var(--v2-accent);
-  background-color: var(--v2-accent-soft);
-  background-image: repeating-conic-gradient(color-mix(in srgb, var(--v2-accent) 11%, transparent) 0% 25%, transparent 0% 50%);
-  background-size: 4px 4px;
+  background: var(--v2-accent-soft);
   padding: 2px 6px;
   border-radius: 4px;
   line-height: 1.3;

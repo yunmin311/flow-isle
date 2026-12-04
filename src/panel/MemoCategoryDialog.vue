@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, nextTick } from 'vue'
+import { ref, nextTick, onMounted, onUnmounted } from 'vue'
 import { useMemos, CATEGORY_COLORS, getCategoryColor } from '../composables/useMemos'
 
 const emit = defineEmits<{
@@ -10,19 +10,23 @@ const { categories, addCategory, updateCategory, deleteCategory } = useMemos()
 
 const editingId = ref<string | null>(null)
 const editingName = ref('')
+const editingColor = ref('yellow')
 const newCategoryName = ref('')
 const newCategoryColor = ref('yellow')
 const showAddForm = ref(false)
 const addInputRef = ref<HTMLInputElement | null>(null)
 const editInputRef = ref<HTMLInputElement | null>(null)
 
-function startEdit(category: { id: string; name: string; isDefault: boolean }) {
+function startEdit(category: { id: string; name: string; color: string; isDefault: boolean }) {
   if (category.isDefault) return
+  showAddForm.value = false
   editingId.value = category.id
   editingName.value = category.name
+  editingColor.value = category.color
   nextTick(() => {
-    editInputRef.value?.focus()
-    editInputRef.value?.select()
+    const el = Array.isArray(editInputRef.value) ? editInputRef.value[0] : editInputRef.value
+    el?.focus()
+    el?.select()
   })
 }
 
@@ -30,7 +34,7 @@ function saveEdit() {
   if (!editingId.value) return
   const trimmed = editingName.value.trim()
   if (trimmed) {
-    updateCategory(editingId.value, trimmed)
+    updateCategory(editingId.value, trimmed, editingColor.value)
   }
   editingId.value = null
 }
@@ -40,10 +44,12 @@ function cancelEdit() {
 }
 
 function handleDelete(id: string) {
+  if (editingId.value === id) editingId.value = null
   deleteCategory(id)
 }
 
 function startAdd() {
+  editingId.value = null
   showAddForm.value = true
   newCategoryName.value = ''
   newCategoryColor.value = 'yellow'
@@ -73,6 +79,27 @@ function onBackdropClick(event: MouseEvent) {
     emit('close')
   }
 }
+
+function onDialogKeydown(event: KeyboardEvent) {
+  if (event.key !== 'Escape') return
+  event.preventDefault()
+  event.stopPropagation()
+  if (editingId.value) {
+    cancelEdit()
+  } else if (showAddForm.value) {
+    cancelAdd()
+  } else {
+    emit('close')
+  }
+}
+
+onMounted(() => {
+  window.addEventListener('keydown', onDialogKeydown, true)
+})
+
+onUnmounted(() => {
+  window.removeEventListener('keydown', onDialogKeydown, true)
+})
 </script>
 
 <template>
@@ -89,60 +116,102 @@ function onBackdropClick(event: MouseEvent) {
             v-for="category in categories"
             :key="category.id"
             class="category-item"
-            :class="{ 'is-default': category.isDefault }"
+            :class="{ 'is-default': category.isDefault, 'is-editing': editingId === category.id }"
           >
-            <span
-              class="category-icon"
-              :style="{
-                backgroundColor: getCategoryColor(category.color).bg,
-                borderColor: getCategoryColor(category.color).border,
-                color: getCategoryColor(category.color).icon
-              }"
-            >
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
-                <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>
-              </svg>
-            </span>
-
             <template v-if="editingId === category.id">
-              <input
-                ref="editInputRef"
-                v-model="editingName"
-                class="edit-input"
-                @keydown.enter="saveEdit"
-                @keydown.esc="cancelEdit"
-                @blur="saveEdit"
-              />
+              <div class="edit-category-form">
+                <div class="add-form-row">
+                  <span
+                    class="category-icon"
+                    :style="{
+                      backgroundColor: getCategoryColor(editingColor).bg,
+                      borderColor: getCategoryColor(editingColor).border,
+                      color: getCategoryColor(editingColor).icon
+                    }"
+                  >
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+                      <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>
+                    </svg>
+                  </span>
+                  <input
+                    ref="editInputRef"
+                    v-model="editingName"
+                    class="edit-input"
+                    placeholder="输入分类名称"
+                    @keydown.enter.prevent="saveEdit"
+                    @keydown.esc.stop.prevent="cancelEdit"
+                  />
+                </div>
+                <div class="color-picker-row">
+                  <span class="color-label">分类颜色：</span>
+                  <div class="color-options">
+                    <button
+                      v-for="color in CATEGORY_COLORS"
+                      :key="color.id"
+                      class="color-option-btn"
+                      :class="{ active: editingColor === color.id }"
+                      :style="{ borderColor: editingColor === color.id ? color.icon : 'var(--v2-line)' }"
+                      @click="editingColor = color.id"
+                      type="button"
+                      :title="color.id"
+                    >
+                      <span class="color-option-dot" :style="{ backgroundColor: color.icon }"></span>
+                    </button>
+                  </div>
+                </div>
+                <div class="add-form-actions">
+                  <button class="form-btn confirm-btn" type="button" @click="saveEdit"><span>保存</span></button>
+                  <button class="form-btn cancel-btn" type="button" @click="cancelEdit"><span>取消</span></button>
+                </div>
+              </div>
             </template>
             <template v-else>
-              <span class="category-name">{{ category.name }}</span>
-            </template>
+              <span
+                class="category-icon"
+                :class="{ clickable: !category.isDefault }"
+                :title="category.isDefault ? undefined : '点击编辑名称与颜色'"
+                :style="{
+                  backgroundColor: getCategoryColor(category.color).bg,
+                  borderColor: getCategoryColor(category.color).border,
+                  color: getCategoryColor(category.color).icon
+                }"
+                @click="!category.isDefault && startEdit(category)"
+              >
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+                  <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>
+                </svg>
+              </span>
 
-            <div class="category-actions">
-              <span v-if="category.isDefault" class="default-badge">默认</span>
-              <template v-else>
-                <button
-                  class="action-btn edit-btn"
-                  @click="startEdit(category)"
-                  title="重命名"
-                >
-                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                    <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/>
-                    <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/>
-                  </svg>
-                </button>
-                <button
-                  class="action-btn delete-btn"
-                  @click="handleDelete(category.id)"
-                  title="删除"
-                >
-                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                    <polyline points="3 6 5 6 21 6"/>
-                    <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>
-                  </svg>
-                </button>
-              </template>
-            </div>
+              <span class="category-name" @dblclick="!category.isDefault && startEdit(category)">{{ category.name }}</span>
+
+              <div class="category-actions">
+                <span v-if="category.isDefault" class="default-badge">默认</span>
+                <template v-else>
+                  <button
+                    class="action-btn edit-btn"
+                    type="button"
+                    @click="startEdit(category)"
+                    title="编辑名称与颜色"
+                  >
+                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                      <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/>
+                      <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/>
+                    </svg>
+                  </button>
+                  <button
+                    class="action-btn delete-btn"
+                    type="button"
+                    @click="handleDelete(category.id)"
+                    title="删除"
+                  >
+                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                      <polyline points="3 6 5 6 21 6"/>
+                      <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>
+                    </svg>
+                  </button>
+                </template>
+              </div>
+            </template>
           </div>
         </div>
 
@@ -312,8 +381,26 @@ function onBackdropClick(event: MouseEvent) {
   padding: 10px 12px;
   border-radius: 8px;
   background: var(--ui-well);
-  border: 1px solid var(--v2-line);;
+  border: 1px solid var(--v2-line);
   transition: all 0.2s;
+}
+
+.category-item.is-editing {
+  flex-direction: column;
+  align-items: stretch;
+  padding: 12px;
+  border-color: color-mix(in srgb, var(--focus-color) 42%, var(--v2-line));
+}
+
+.edit-category-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 100%;
+}
+
+.category-icon.clickable {
+  cursor: pointer;
 }
 
 .category-item:hover {
@@ -388,7 +475,7 @@ function onBackdropClick(event: MouseEvent) {
   align-items: center;
   justify-content: center;
   transition: all 0.2s;
-  opacity: 0;
+  opacity: 0.62;
 }
 
 .category-item:hover .action-btn {

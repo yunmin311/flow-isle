@@ -110,8 +110,8 @@ function prewarmPanelData() {
 prewarmPanelData()
 
 
-const PANEL_CLOSE_DURATION = 125
-const CLOSE_FALLBACK_BUFFER = 75
+const PANEL_CLOSE_DURATION = 235
+const CLOSE_FALLBACK_BUFFER = 110
 const IS_MACOS = navigator.userAgent.toLowerCase().includes('mac')
 
 
@@ -485,10 +485,11 @@ async function finishCloseAnimation() {
   clearDocumentSelection()
   panelAnimState.value = 'hidden'
   isClosing.value = false
-  // 等透明度提交一帧后再隐藏窗口，避免残留尾帧且不额外增加等待延迟
+  // 等透明度真正提交两帧再隐藏窗口：否则 DWM 会保留最后一帧（页头）几帧，看起来像残留+闪烁
   await new Promise<void>((resolve) => {
-    requestAnimationFrame(() => resolve())
+    requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
   })
+  await new Promise<void>((resolve) => setTimeout(resolve, 40))
   await invoke('hide_panel')
 }
 
@@ -500,15 +501,17 @@ function applyTransitionVars(metrics: PanelTransitionMetrics) {
   const root = panelRootRef.value
   if (!root) return
   const panelW = Math.max(1, metrics.panel_width)
+  const panelH = Math.max(1, metrics.panel_height)
   const islandCenterX = metrics.island_x + metrics.island_width / 2
   const panelCenterX = metrics.panel_x + panelW / 2
   const rawDx = islandCenterX - panelCenterX
-  // 紧贴灵动岛的克制弹出起点（Raycast / macOS 范式）：短位移 + 微缩放，跟手无飘移
-  const fromX = clampVal(rawDx * 0.16, -24, 24)
+  const fromX = clampVal(rawDx * 0.48, -140, 140)
+  const scaleX = clampVal(Math.max(0.76, metrics.island_width / panelW), 0.76, 0.9)
+  const scaleY = clampVal(Math.max(0.62, (metrics.island_height / panelH) * 5.2), 0.62, 0.78)
   root.style.setProperty('--panel-from-x', `${fromX.toFixed(2)}px`)
-  root.style.setProperty('--panel-from-y', '-10px')
-  root.style.setProperty('--panel-from-sx', '0.965')
-  root.style.setProperty('--panel-from-sy', '0.955')
+  root.style.setProperty('--panel-from-y', '-34px')
+  root.style.setProperty('--panel-from-sx', scaleX.toFixed(4))
+  root.style.setProperty('--panel-from-sy', scaleY.toFixed(4))
 }
 
 async function prepareTransitionVars() {
@@ -559,7 +562,7 @@ async function onWindowTransition(rawPayload: WindowTransitionPayload) {
     } catch {
       // 命令不可用时忽略
     }
-    pulsePanelGlass(320)
+    pulsePanelGlass(460)
     runOpenAnimation()
     return
   }
@@ -605,6 +608,15 @@ function onPanelKeydown(event: KeyboardEvent) {
   if (showOnboarding.value) return
   if (event.key !== 'Escape' || event.repeat) return
   if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return
+  const target = event.target as HTMLElement | null
+  if (
+    target &&
+    (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)
+  ) {
+    event.preventDefault()
+    target.blur()
+    return
+  }
   if (isClosing.value || panelAnimState.value === 'closing' || panelAnimState.value === 'hidden') return
   event.preventDefault()
   void closeWindow()
@@ -1031,11 +1043,11 @@ async function closeWindow() {
 }
 
 .ob-fade-enter-active {
-  transition: opacity 160ms var(--ease-out-crisp, cubic-bezier(0.16, 1, 0.3, 1)), transform 170ms var(--ease-out-crisp, cubic-bezier(0.16, 1, 0.3, 1));
+  transition: opacity 220ms cubic-bezier(0.22, 1, 0.36, 1), transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .ob-fade-leave-active {
-  transition: opacity 115ms var(--ease-exit, cubic-bezier(0.32, 0, 0.67, 0)), transform 115ms var(--ease-exit, cubic-bezier(0.32, 0, 0.67, 0));
+  transition: opacity 160ms ease, transform 160ms ease;
 }
 
 .ob-fade-enter-from,
@@ -1046,7 +1058,7 @@ async function closeWindow() {
 
 .motion-opening {
   will-change: transform, opacity;
-  animation: panel-open var(--motion-popover-in, 185ms) var(--ease-out-crisp, cubic-bezier(0.16, 1, 0.3, 1)) both;
+  animation: panel-open 400ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .motion-hidden,
@@ -1062,24 +1074,49 @@ async function closeWindow() {
 
 .motion-closing {
   will-change: transform, opacity;
-  animation: panel-close var(--motion-popover-out, 125ms) var(--ease-exit, cubic-bezier(0.32, 0, 0.67, 0)) both;
+  animation: panel-close 235ms cubic-bezier(0.32, 0.04, 0.24, 1) both;
   pointer-events: none;
+}
+
+.motion-hidden .panel-inner > *,
+.motion-opening-ready .panel-inner > * {
+  opacity: 0;
+}
+
+.motion-opening .panel-inner > :first-child {
+  animation: panel-child-in 280ms cubic-bezier(0.22, 1, 0.36, 1) 35ms both;
+}
+
+.motion-opening .panel-body {
+  animation: panel-child-in 320ms cubic-bezier(0.22, 1, 0.36, 1) 65ms both;
+}
+
+.motion-opening .panel-nav {
+  animation: panel-child-in 280ms cubic-bezier(0.22, 1, 0.36, 1) 100ms both;
 }
 
 .motion-closing .panel-inner {
   opacity: 0;
-  transition: opacity 95ms ease;
+  transition: opacity 150ms ease;
 }
 
-/* 批判性阻尼 GPU 弹出：零双重回弹、零内容错峰滞后，点击灵动岛跟手即达 */
+/* v3.0.0 黄金基线：从灵动岛有机舒展弹出与收拢 */
 @keyframes panel-open {
   0% {
     opacity: 0;
+    border-radius: 28px;
     transform: translate3d(var(--panel-from-x), var(--panel-from-y), 0) scale(var(--panel-from-sx), var(--panel-from-sy));
+  }
+
+  66% {
+    opacity: 1;
+    border-radius: 21px;
+    transform: translate3d(0, 1.5px, 0) scale(1.007, 1.009);
   }
 
   100% {
     opacity: 1;
+    border-radius: 22px;
     transform: translate3d(0, 0, 0) scale(1, 1);
   }
 }
@@ -1087,12 +1124,26 @@ async function closeWindow() {
 @keyframes panel-close {
   0% {
     opacity: 1;
+    border-radius: 22px;
     transform: translate3d(0, 0, 0) scale(1, 1);
   }
 
   100% {
     opacity: 0;
-    transform: translate3d(calc(var(--panel-from-x) * 0.25), -8px, 0) scale(0.97, 0.96);
+    border-radius: 26px;
+    transform: translate3d(calc(var(--panel-from-x) * 0.24), -16px, 0) scale(0.93, 0.89);
+  }
+}
+
+@keyframes panel-child-in {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0);
+  }
+
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
   }
 }
 
@@ -1111,19 +1162,19 @@ async function closeWindow() {
   width: 100%;
 }
 
-/* 主页面利落阻尼切换（短位移、无拖尾） */
+/* 主页面顺滑阻尼切换（同步挂载期施加于容器，永不死锁且无首帧闪回抽动） */
 .panel-body.view-enter-next {
-  animation: view-enter-next 145ms var(--ease-out-crisp, cubic-bezier(0.16, 1, 0.3, 1)) both;
+  animation: view-enter-next 210ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .panel-body.view-enter-prev {
-  animation: view-enter-prev 145ms var(--ease-out-crisp, cubic-bezier(0.16, 1, 0.3, 1)) both;
+  animation: view-enter-prev 210ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 @keyframes view-enter-next {
   from {
-    opacity: 0.65;
-    transform: translate3d(7px, 0, 0);
+    opacity: 0.45;
+    transform: translate3d(12px, 0, 0);
   }
   to {
     opacity: 1;
@@ -1133,8 +1184,8 @@ async function closeWindow() {
 
 @keyframes view-enter-prev {
   from {
-    opacity: 0.65;
-    transform: translate3d(-7px, 0, 0);
+    opacity: 0.45;
+    transform: translate3d(-12px, 0, 0);
   }
   to {
     opacity: 1;
@@ -1168,7 +1219,7 @@ async function closeWindow() {
   border: 1px solid color-mix(in srgb, var(--v2-accent) 22%, var(--v2-line));
   box-shadow: var(--floating-pill-shadow);
   transform: translate3d(calc(var(--seg-index, 0) * 100%), 0, 0);
-  transition: transform var(--motion-control, 155ms) var(--ease-control, cubic-bezier(0.2, 0, 0, 1));
+  transition: transform 220ms cubic-bezier(0.22, 1.06, 0.36, 1);
   pointer-events: none;
   z-index: 0;
 }
@@ -1259,7 +1310,7 @@ async function closeWindow() {
   border: 1px solid color-mix(in srgb, var(--v2-accent) 20%, var(--v2-line));
   box-shadow: var(--floating-pill-shadow);
   transform: translate3d(calc(var(--nav-index, 0) * 100%), 0, 0);
-  transition: transform var(--motion-control, 155ms) var(--ease-control, cubic-bezier(0.2, 0, 0, 1)), opacity 140ms ease, box-shadow 140ms ease;
+  transition: transform 230ms cubic-bezier(0.22, 1.06, 0.36, 1), opacity 180ms ease, box-shadow 180ms ease;
   pointer-events: none;
   z-index: 0;
 }

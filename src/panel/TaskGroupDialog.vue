@@ -1,28 +1,32 @@
 <script setup lang="ts">
-import { ref, nextTick } from 'vue'
-import { useTaskGroups } from '../composables/useTaskGroups'
+import { ref, nextTick, onMounted, onUnmounted } from 'vue'
+import { useTaskGroups, type TaskGroup } from '../composables/useTaskGroups'
 import { CATEGORY_COLORS, getCategoryColor, type CategoryColorId } from '../composables/useMemos'
 
 const emit = defineEmits<{
   close: []
 }>()
 
-const { groups, addGroup, deleteGroup, renameGroup } = useTaskGroups()
+const { groups, addGroup, deleteGroup, renameGroup, recolorGroup } = useTaskGroups()
 
 const editingId = ref<string | null>(null)
 const editingName = ref('')
+const editingColor = ref<CategoryColorId>('blue')
 const newGroupName = ref('')
 const newGroupColor = ref<CategoryColorId>('blue')
 const showAddForm = ref(false)
 const addInputRef = ref<HTMLInputElement | null>(null)
 const editInputRef = ref<HTMLInputElement | null>(null)
 
-function startEdit(group: { id: string; name: string }) {
+function startEdit(group: TaskGroup) {
+  showAddForm.value = false
   editingId.value = group.id
   editingName.value = group.name
+  editingColor.value = group.color
   nextTick(() => {
-    editInputRef.value?.focus()
-    editInputRef.value?.select()
+    const el = Array.isArray(editInputRef.value) ? editInputRef.value[0] : editInputRef.value
+    el?.focus()
+    el?.select()
   })
 }
 
@@ -32,6 +36,7 @@ function saveEdit() {
   if (trimmed) {
     renameGroup(editingId.value, trimmed)
   }
+  recolorGroup(editingId.value, editingColor.value)
   editingId.value = null
 }
 
@@ -40,10 +45,12 @@ function cancelEdit() {
 }
 
 function handleDelete(id: string) {
+  if (editingId.value === id) editingId.value = null
   deleteGroup(id)
 }
 
 function startAdd() {
+  editingId.value = null
   showAddForm.value = true
   newGroupName.value = ''
   newGroupColor.value = 'blue'
@@ -73,6 +80,27 @@ function onBackdropClick(event: MouseEvent) {
     emit('close')
   }
 }
+
+function onDialogKeydown(event: KeyboardEvent) {
+  if (event.key !== 'Escape') return
+  event.preventDefault()
+  event.stopPropagation()
+  if (editingId.value) {
+    cancelEdit()
+  } else if (showAddForm.value) {
+    cancelAdd()
+  } else {
+    emit('close')
+  }
+}
+
+onMounted(() => {
+  window.addEventListener('keydown', onDialogKeydown, true)
+})
+
+onUnmounted(() => {
+  window.removeEventListener('keydown', onDialogKeydown, true)
+})
 </script>
 
 <template>
@@ -89,48 +117,86 @@ function onBackdropClick(event: MouseEvent) {
             v-for="group in groups"
             :key="group.id"
             class="group-item"
+            :class="{ 'is-editing': editingId === group.id }"
           >
-            <span
-              class="group-color-dot"
-              :style="{ backgroundColor: getCategoryColor(group.color).icon }"
-            />
-
             <template v-if="editingId === group.id">
-              <input
-                ref="editInputRef"
-                v-model="editingName"
-                class="edit-input"
-                @keydown.enter="saveEdit"
-                @keydown.esc="cancelEdit"
-                @blur="saveEdit"
-              />
+              <div class="edit-group-form">
+                <div class="add-form-row">
+                  <span
+                    class="group-color-dot-preview"
+                    :style="{ backgroundColor: getCategoryColor(editingColor).icon }"
+                  />
+                  <input
+                    ref="editInputRef"
+                    v-model="editingName"
+                    class="edit-input"
+                    placeholder="输入分组名称"
+                    @keydown.enter.prevent="saveEdit"
+                    @keydown.esc.stop.prevent="cancelEdit"
+                  />
+                </div>
+                <div class="color-picker-row">
+                  <span class="color-label">分组颜色：</span>
+                  <div class="color-options">
+                    <button
+                      v-for="color in CATEGORY_COLORS"
+                      :key="color.id"
+                      class="color-option-btn"
+                      :class="{ active: editingColor === color.id }"
+                      :style="{ borderColor: editingColor === color.id ? color.icon : 'var(--v2-line)' }"
+                      @click="editingColor = color.id"
+                      type="button"
+                      :title="color.id"
+                    >
+                      <span class="color-option-dot" :style="{ backgroundColor: color.icon }"></span>
+                    </button>
+                  </div>
+                </div>
+                <div class="add-form-actions">
+                  <button class="form-btn confirm-btn" type="button" @click="saveEdit"><span>保存</span></button>
+                  <button class="form-btn cancel-btn" type="button" @click="cancelEdit"><span>取消</span></button>
+                </div>
+              </div>
             </template>
             <template v-else>
-              <span class="group-name">{{ group.name }}</span>
-            </template>
-
-            <div class="group-actions">
               <button
-                class="action-btn edit-btn"
+                type="button"
+                class="group-dot-btn"
+                title="点击编辑名称与颜色"
                 @click="startEdit(group)"
-                title="重命名"
               >
-                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                  <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/>
-                  <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/>
-                </svg>
+                <span
+                  class="group-color-dot"
+                  :style="{ backgroundColor: getCategoryColor(group.color).icon }"
+                />
               </button>
-              <button
-                class="action-btn delete-btn"
-                @click="handleDelete(group.id)"
-                title="删除"
-              >
-                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                  <polyline points="3 6 5 6 21 6"/>
-                  <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>
-                </svg>
-              </button>
-            </div>
+              <span class="group-name" @dblclick="startEdit(group)">{{ group.name }}</span>
+
+              <div class="group-actions">
+                <button
+                  class="action-btn edit-btn"
+                  type="button"
+                  @click="startEdit(group)"
+                  title="编辑名称与颜色"
+                >
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/>
+                    <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/>
+                  </svg>
+                </button>
+                <button
+                  class="action-btn delete-btn"
+                  type="button"
+                  @click="handleDelete(group.id)"
+                  title="删除"
+                >
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <polyline points="3 6 5 6 21 6"/>
+                    <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>
+                  </svg>
+                </button>
+              </div>
+            </template>
           </div>
         </div>
 
@@ -300,8 +366,42 @@ function onBackdropClick(event: MouseEvent) {
   padding: 10px 12px;
   border-radius: 8px;
   background: var(--ui-well);
-  border: 1px solid var(--v2-line);;
+  border: 1px solid var(--v2-line);
   transition: all 0.2s;
+}
+
+.group-item.is-editing {
+  flex-direction: column;
+  align-items: stretch;
+  padding: 12px;
+  border-color: color-mix(in srgb, var(--focus-color) 42%, var(--v2-line));
+}
+
+.edit-group-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 100%;
+}
+
+.group-dot-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: transform 0.15s ease, background 0.15s ease;
+}
+
+.group-dot-btn:hover {
+  background: var(--ui-hover);
+  transform: scale(1.1);
 }
 
 .group-item:hover {
@@ -345,7 +445,7 @@ function onBackdropClick(event: MouseEvent) {
   align-items: center;
   justify-content: center;
   transition: all 0.2s;
-  opacity: 0;
+  opacity: 0.62;
 }
 
 .group-item:hover .action-btn {

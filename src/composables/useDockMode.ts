@@ -13,10 +13,12 @@ const panelVisible = ref(false)
 const islandHover = ref(false)
 const peekHover = ref(false)
 const dragNear = ref(false)
+const fileDragActive = ref(false)
 const islandInteractive = ref(false)
 const rightClickNonce = ref(0)
 const fullscreenActive = ref(false)
 let pollTimer: ReturnType<typeof setInterval> | null = null
+let expandTimer: ReturnType<typeof setTimeout> | null = null
 let collapseTimer: ReturnType<typeof setTimeout> | null = null
 let watchInstalled = false
 let panelListenerInstalled = false
@@ -31,12 +33,13 @@ export function useDockMode() {
   // 常驻模式同样需要输入轮询：舞台永远点击穿透，点击只能靠 Rust 判定
   const interactiveMode = computed(() => !hiddenMode.value)
 
-  // 通知 / alert / 拖文件靠近灵动岛 / 右键展开双栏实景微卡时展开；面板打开不再强制展开，保留 idle 的刘海层
+  // 通知 / alert / 真实文件拖入 / 右键展开双栏实景微卡时展开；
+  // 普通拖拽靠近 (dragNear) 仅静默开放拖放接收区，绝不提前视觉展开，杜绝刘海周围误触闪弹
   const forceExpanded = computed(
     () =>
       notificationVisible.value
       || state.value === 'alert'
-      || (dragNear.value && !panelVisible.value)
+      || (fileDragActive.value && !panelVisible.value)
       || (islandInteractive.value && !panelVisible.value)
   )
 
@@ -124,12 +127,26 @@ export function useDockMode() {
           clearTimeout(collapseTimer)
           collapseTimer = null
         }
-        if (!dockExpanded.value) dockExpanded.value = true
-      } else if (dockExpanded.value && collapseTimer === null) {
-        collapseTimer = setTimeout(() => {
-          dockExpanded.value = false
-          collapseTimer = null
-        }, 170)
+        // 85ms 悬停意图缓冲：光标划过屏幕顶部或点击刘海周围时绝不误触闪弹，真实停驻自然舒展
+        if (!dockExpanded.value && expandTimer === null) {
+          expandTimer = setTimeout(() => {
+            expandTimer = null
+            if (islandHover.value || peekHover.value) {
+              dockExpanded.value = true
+            }
+          }, 85)
+        }
+      } else {
+        if (expandTimer !== null) {
+          clearTimeout(expandTimer)
+          expandTimer = null
+        }
+        if (dockExpanded.value && collapseTimer === null) {
+          collapseTimer = setTimeout(() => {
+            dockExpanded.value = false
+            collapseTimer = null
+          }, 350)
+        }
       }
     } catch {
       // command unavailable; ignore
@@ -146,16 +163,20 @@ export function useDockMode() {
       }).catch(() => {})
     }
     if (pollTimer !== null) return
-    // 36ms (~28Hz) 悬停检测 + Rust 鼠标钩子 0ms 左右键即时唤醒
+    // 60ms 平稳悬停检测 + Rust 鼠标钩子 0ms 左右键即时唤醒
     pollTimer = setInterval(() => {
       void pollOnce()
-    }, 36)
+    }, 60)
   }
 
   function stopPolling() {
     if (pollTimer !== null) {
       clearInterval(pollTimer)
       pollTimer = null
+    }
+    if (expandTimer !== null) {
+      clearTimeout(expandTimer)
+      expandTimer = null
     }
     if (collapseTimer !== null) {
       clearTimeout(collapseTimer)
@@ -184,7 +205,7 @@ export function useDockMode() {
     // 3. 灵动岛自身形变为展开的交互态微控卡片或暂存回执 (islandInteractive)
     watchEffect(() => {
       if (hiddenMode.value) return
-      const shouldAcceptInput = (peekHover.value || dragNear.value || islandInteractive.value) && !panelVisible.value
+      const shouldAcceptInput = (peekHover.value || dragNear.value || fileDragActive.value || islandInteractive.value) && !panelVisible.value
       const ignore = !shouldAcceptInput
       if (ignore === lastClickThrough) return
       lastClickThrough = ignore
@@ -201,7 +222,10 @@ export function useDockMode() {
     })
 
     watch([panelVisible, hiddenMode], ([panelOn, hidden]) => {
-      if (panelOn || hidden) islandInteractive.value = false
+      if (panelOn || hidden) {
+        islandInteractive.value = false
+        fileDragActive.value = false
+      }
     })
 
     // 完全隐藏模式 / 全屏游戏视频自动避让：灵动岛窗口整体隐藏（面板仍可通过快捷键/托盘打开）
@@ -228,6 +252,10 @@ export function useDockMode() {
     islandInteractive.value = active && !panelVisible.value && !hiddenMode.value
   }
 
+  function setFileDragActive(active: boolean) {
+    fileDragActive.value = active && !panelVisible.value && !hiddenMode.value
+  }
+
   return {
     dockMode,
     hiddenMode,
@@ -237,9 +265,11 @@ export function useDockMode() {
     islandHover,
     peekHover,
     dragNear,
+    fileDragActive,
     islandInteractive,
     rightClickNonce,
     setIslandInteractive,
+    setFileDragActive,
     stripProgress,
     stripColor,
     DOCK_STRIP_WINDOW_H,

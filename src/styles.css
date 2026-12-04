@@ -8,19 +8,10 @@
 }
 
 :root {
-  /* FlowIsle 桌面端统一动效范式：起手快、批判性阻尼无果冻回弹、收起干脆跟手 */
-  --ease-out-crisp: cubic-bezier(0.16, 1, 0.3, 1);
-  --ease-control: cubic-bezier(0.2, 0, 0, 1);
-  --ease-exit: cubic-bezier(0.32, 0, 0.67, 0);
-  --motion-micro: 100ms;
-  --motion-control: 155ms;
-  --motion-morph-in: 175ms;
-  --motion-morph-out: 140ms;
-  --motion-popover-in: 185ms;
-  --motion-popover-out: 125ms;
-  --panel-ease: var(--ease-out-crisp);
-  --spring-ease: var(--ease-out-crisp);
-  --liquid-ease: var(--ease-control);
+  /* FlowIsle v3.0.0 黄金有机流体动效基线（灵动岛与面板核心手感） */
+  --panel-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --spring-ease: cubic-bezier(0.22, 1.08, 0.36, 1);
+  --liquid-ease: cubic-bezier(0.22, 1, 0.36, 1);
   --island-radius: 22px;
 }
 
@@ -1225,7 +1216,7 @@ textarea:focus-visible,
   border: 1px solid color-mix(in srgb, var(--v2-accent) 70%, transparent);
   box-shadow: var(--floating-pill-shadow);
   transform: translate3d(calc(var(--seg-index, 0) * 100%), 0, 0);
-  transition: transform var(--motion-control, 155ms) var(--ease-control, cubic-bezier(0.2, 0, 0, 1));
+  transition: transform 220ms cubic-bezier(0.22, 1.06, 0.36, 1);
   pointer-events: none;
   z-index: 0;
 }
@@ -1863,7 +1854,7 @@ textarea:focus-visible,
   border: 1px solid color-mix(in srgb, var(--v2-accent) 20%, var(--v2-line));
   box-shadow: var(--floating-pill-shadow);
   transform: translate3d(calc(var(--seg-index, 0) * 100%), 0, 0);
-  transition: transform var(--motion-control, 155ms) var(--ease-control, cubic-bezier(0.2, 0, 0, 1));
+  transition: transform 220ms cubic-bezier(0.22, 1.06, 0.36, 1);
   pointer-events: none;
   z-index: 0;
 }
