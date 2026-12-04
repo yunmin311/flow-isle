@@ -103,6 +103,7 @@ export interface Settings {
   emailProvider: EmailProvider // QQ / 163 / 126 / Gmail / Outlook / 自定义
   emailAddress: string         // 邮箱地址（授权码存 Windows 凭据管理器）
   emailImapHost: string        // 自定义邮箱的 IMAP 服务器
+  onboardingCompleted: boolean // 是否已完成像素伙伴新手指引
   settingsVersion: number      // 迁移版本；2 = 透明度改为不透明度语义
 }
 
@@ -228,6 +229,7 @@ const DEFAULT_SETTINGS: Settings = {
   emailProvider: 'qq',
   emailAddress: '',
   emailImapHost: '',
+  onboardingCompleted: false,
   settingsVersion: 2,
 }
 
@@ -539,7 +541,11 @@ export function useSettings() {
   if (!loaded.value) loading ??= load()
 
   function resetSettings() {
-    settings.value = { ...DEFAULT_SETTINGS, emailAccounts: settings.value.emailAccounts }
+    settings.value = {
+      ...DEFAULT_SETTINGS,
+      emailAccounts: settings.value.emailAccounts,
+      onboardingCompleted: settings.value.onboardingCompleted,
+    }
     applyThemeToDOM()
   }
 

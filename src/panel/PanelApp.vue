@@ -30,6 +30,7 @@ const StatsPage = defineAsyncComponent(() => import('./StatsPage.vue'))
 const RadioPage = defineAsyncComponent(() => import('./RadioPage.vue'))
 const NotificationsPage = defineAsyncComponent(() => import('./NotificationsPage.vue'))
 const ClipboardPage = defineAsyncComponent(() => import('./ClipboardPage.vue'))
+const OnboardingGuide = defineAsyncComponent(() => import('./OnboardingGuide.vue'))
 
 interface PanelTransitionMetrics {
   island_x: number
@@ -43,7 +44,28 @@ interface PanelTransitionMetrics {
 }
 
 const { startBridge } = useTimerBridge()
-const { settings } = useSettings()
+const { settings, settingsReady } = useSettings()
+const showOnboarding = ref(false)
+let onboardingAutoChecked = false
+
+watch(
+  settingsReady,
+  (ready) => {
+    if (!ready || onboardingAutoChecked) return
+    onboardingAutoChecked = true
+    if (!settings.value.onboardingCompleted) {
+      showOnboarding.value = true
+    }
+  },
+  { immediate: true },
+)
+
+function onOnboardingComplete() {
+  showOnboarding.value = false
+  if (currentView.value !== 'tasks') {
+    navigateTo('tasks')
+  }
+}
 // 面板启动即开始记录番茄通知，避免通知页未打开时漏记
 const { unreadCount } = useNotifications()
 void startScreenshotCollection()
@@ -582,6 +604,7 @@ async function onPanelAnimationEnd(event: AnimationEvent) {
 
 function onPanelKeydown(event: KeyboardEvent) {
   if (event.defaultPrevented) return
+  if (showOnboarding.value) return
   if (event.key !== 'Escape' || event.repeat) return
   if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return
   if (isClosing.value || panelAnimState.value === 'closing' || panelAnimState.value === 'hidden') return
@@ -749,7 +772,7 @@ async function closeWindow() {
           />
           <TodoPage v-else-if="currentView === 'todo'" key="todo" :initial-tab="todoInitialTab" :search-query="todoSearchQuery" @view-detail="taskId => { taskIdForDetail = taskId; navigateTo('taskDetail') }" @tab-change="tab => { todoInitialTab = tab }" @active-tab-label="todoActiveTabLabel = $event" />
           <TaskDetailPage v-else-if="currentView === 'taskDetail'" key="taskDetail" :task-id="taskIdForDetail" @back="navigateTo('todo')" />
-          <SettingsPage v-else-if="currentView === 'settings'" key="settings" @back="navigateTo(lastPrimaryView)" />
+          <SettingsPage v-else-if="currentView === 'settings'" key="settings" @back="navigateTo(lastPrimaryView)" @open-onboarding="showOnboarding = true" />
           <MemoPage v-else-if="currentView === 'memos'" key="memos" :search-query="memoSearchQuery" @back="navigateTo('tasks')" />
           <StatsPage v-else-if="currentView === 'stats'" key="stats" @back="navigateTo('tasks')" />
           <RadioPage v-else-if="currentView === 'radio'" key="radio" @back="navigateTo(lastPrimaryView)" />
@@ -820,6 +843,9 @@ async function closeWindow() {
           </button>
         </div>
       </nav>
+      <Transition name="ob-fade">
+        <OnboardingGuide v-if="showOnboarding" @complete="onOnboardingComplete" />
+      </Transition>
       </div>
     </div>
   </div>
@@ -1004,6 +1030,17 @@ async function closeWindow() {
   flex-direction: column;
   min-height: 0;
   overflow: clip;
+}
+
+.ob-fade-enter-active,
+.ob-fade-leave-active {
+  transition: opacity 200ms ease, transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.ob-fade-enter-from,
+.ob-fade-leave-to {
+  opacity: 0;
+  transform: scale(0.97);
 }
 
 .motion-opening {

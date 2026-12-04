@@ -52,7 +52,7 @@ watch(settingsTab, (next, prev) => {
   })
 })
 
-const emit = defineEmits<{ back: [] }>()
+const emit = defineEmits<{ back: []; openOnboarding: [] }>()
 
 const { settings, resolvedColorMode, resetSettings } = useSettings()
 const isDarkPreview = computed(() => resolvedColorMode.value === 'dark')
@@ -1054,6 +1054,19 @@ onUnmounted(() => {
           </button>
         </div>
         <span class="shortcut-hint" v-if="!isRecording">全屏游戏时会自动释放快捷键；若窗口化游戏冲突可点「防冲突键」或「停用」</span>
+      </div>
+    </div>
+
+    <!-- 新手指引 -->
+    <div v-show="settingsTab === 'general'" class="settings-section">
+      <div class="section-title">新手指引</div>
+      <div class="setting-row">
+        <div class="update-copy">
+          <span class="update-label"><HintTip label="像素伙伴新手指引" text="20 秒交互导览：伙伴选择、三大手势、快捷键与实时风格微调" /></span>
+        </div>
+        <div class="setting-actions">
+          <button type="button" class="update-btn" @click="emit('openOnboarding')">查看指引</button>
+        </div>
       </div>
     </div>
 

@@ -53,6 +53,7 @@ vm.runInNewContext(ts.transpileModule(readFileSync(new URL('../src/utils/notific
 const calls = []; let failActivation = false
 Object.assign(c, {
   isTransientSocialNotification: social.exports.isTransientSocialNotification,
+  isRedundantScreenshotToast: social.exports.isRedundantScreenshotToast,
   shouldMirrorSystemNotification: () => true,
   systemNotificationRecordId: p => `sys-${p.id}`,
   playNotificationSound() {},
