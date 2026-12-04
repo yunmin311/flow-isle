@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref, computed, watch, nextTick, defineAsyncComponent } from 'vue'
+import { onMounted, onUnmounted, ref, computed, watch, nextTick, defineAsyncComponent, type Component } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
 import { emit, listen } from '@tauri-apps/api/event'
 import { getCurrentWindow } from '@tauri-apps/api/window'
@@ -12,8 +12,10 @@ import { startClipboardHistory } from '../composables/useClipboardHistory'
 import { startFileShelf } from '../composables/useFileShelf'
 import { useTaskReminders } from '../composables/useTaskReminders'
 import { useTasks, isTaskDoneOnDate, todayString } from '../composables/useTasks'
+import { useTaskGroups } from '../composables/useTaskGroups'
 import { useMemos } from '../composables/useMemos'
 import { useDailyStats } from '../composables/useDailyStats'
+import { useCounters } from '../composables/useCounters'
 import { useAchievements } from '../composables/useAchievements'
 import { useRadio } from '../composables/useRadio'
 import { useCompanion } from '../composables/useCompanion'
@@ -21,15 +23,39 @@ import { installGlobalPixelSpark } from '../utils/pixelSpark'
 import TaskArea from './TaskArea.vue'
 import PanelTitleBar from './PanelTitleBar.vue'
 
-// 非首屏重页面按需异步加载，降低面板启动期 V8 堆内存与解析耗时
-const TodoPage = defineAsyncComponent(() => import('./TodoPage.vue'))
-const TaskDetailPage = defineAsyncComponent(() => import('./TaskDetailPage.vue'))
-const SettingsPage = defineAsyncComponent(() => import('./SettingsPage.vue'))
-const MemoPage = defineAsyncComponent(() => import('./MemoPage.vue'))
-const StatsPage = defineAsyncComponent(() => import('./StatsPage.vue'))
-const RadioPage = defineAsyncComponent(() => import('./RadioPage.vue'))
-const NotificationsPage = defineAsyncComponent(() => import('./NotificationsPage.vue'))
-const ClipboardPage = defineAsyncComponent(() => import('./ClipboardPage.vue'))
+type PanelViewKey = 'tasks' | 'todo' | 'taskDetail' | 'settings' | 'memos' | 'stats' | 'radio' | 'notifications' | 'clipboard'
+type AsyncPanelViewKey = Exclude<PanelViewKey, 'tasks'>
+
+const loadedViews = new Set<PanelViewKey>(['tasks'])
+const viewPreloaders: Partial<Record<AsyncPanelViewKey, () => Promise<unknown>>> = {}
+
+function registerAsyncView<T extends Component>(
+  key: AsyncPanelViewKey,
+  loader: () => Promise<{ default: T }>,
+): T {
+  let pending: Promise<{ default: T }> | null = null
+  const load = (): Promise<{ default: T }> => {
+    if (!pending) {
+      pending = loader().then((mod) => {
+        loadedViews.add(key)
+        return mod
+      })
+    }
+    return pending
+  }
+  viewPreloaders[key] = load
+  return defineAsyncComponent(load)
+}
+
+// 非首屏重页面按需异步加载，同时支持启动后闲时预热与切页前就绪等待，消除首次切页空闪/抽搐
+const TodoPage = registerAsyncView('todo', () => import('./TodoPage.vue'))
+const TaskDetailPage = registerAsyncView('taskDetail', () => import('./TaskDetailPage.vue'))
+const SettingsPage = registerAsyncView('settings', () => import('./SettingsPage.vue'))
+const MemoPage = registerAsyncView('memos', () => import('./MemoPage.vue'))
+const StatsPage = registerAsyncView('stats', () => import('./StatsPage.vue'))
+const RadioPage = registerAsyncView('radio', () => import('./RadioPage.vue'))
+const NotificationsPage = registerAsyncView('notifications', () => import('./NotificationsPage.vue'))
+const ClipboardPage = registerAsyncView('clipboard', () => import('./ClipboardPage.vue'))
 const OnboardingGuide = defineAsyncComponent(() => import('./OnboardingGuide.vue'))
 
 interface PanelTransitionMetrics {
@@ -102,12 +128,48 @@ function clearDocumentSelection() {
 }
 
 function prewarmPanelData() {
+  useTaskGroups()
   useDailyStats()
+  useCounters()
   useAchievements()
   useCompanion()
 }
 
 prewarmPanelData()
+
+const prewarmViewOrder: AsyncPanelViewKey[] = [
+  'todo',
+  'memos',
+  'notifications',
+  'stats',
+  'clipboard',
+  'radio',
+  'settings',
+  'taskDetail',
+]
+let prewarmTimer: number | null = null
+let prewarmCancelled = false
+
+function schedulePrewarmViews() {
+  if (typeof window === 'undefined') return
+  prewarmCancelled = false
+  let idx = 0
+  const runNext = () => {
+    if (prewarmCancelled || idx >= prewarmViewOrder.length) return
+    const key = prewarmViewOrder[idx++]
+    const loader = viewPreloaders[key]
+    const scheduleFollowup = () => {
+      if (prewarmCancelled || idx >= prewarmViewOrder.length) return
+      prewarmTimer = window.setTimeout(runNext, 60)
+    }
+    if (!loader || loadedViews.has(key)) {
+      scheduleFollowup()
+      return
+    }
+    void loader().catch(() => {}).finally(scheduleFollowup)
+  }
+  prewarmTimer = window.setTimeout(runNext, 360)
+}
 
 
 const PANEL_CLOSE_DURATION = 235
@@ -115,7 +177,7 @@ const CLOSE_FALLBACK_BUFFER = 110
 const IS_MACOS = navigator.userAgent.toLowerCase().includes('mac')
 
 
-const currentView = ref<'tasks' | 'todo' | 'taskDetail' | 'settings' | 'memos' | 'stats' | 'radio' | 'notifications' | 'clipboard'>('tasks')
+const currentView = ref<PanelViewKey>('tasks')
 const lastWorkspaceTab = ref<'todo' | 'memos'>('todo')
 const lastPrimaryView = ref<'tasks' | 'todo' | 'memos' | 'notifications' | 'stats'>('tasks')
 const notificationFocusRequest = ref<{ recordId?: string; openSource?: boolean; destination?: 'timer'; focusMissed?: boolean }>()
@@ -179,6 +241,7 @@ const viewSlideDir = ref<1 | -1>(1)
 const viewEnterClass = ref('')
 let navGlideTimer: number | null = null
 let viewEnterTimer: number | null = null
+let navSeq = 0
 
 function triggerNavGlide(dir: 1 | -1) {
   navSlideDir.value = dir
@@ -206,11 +269,11 @@ function triggerViewEnter(dir: 1 | -1) {
       el.classList.remove('view-enter-next', 'view-enter-prev')
       viewEnterClass.value = ''
       viewEnterTimer = null
-    }, 230)
+    }, 195)
   }
 }
 
-function navigateTo(nextView: typeof currentView.value) {
+function commitNavigation(nextView: PanelViewKey) {
   const prevView = currentView.value
   if (prevView === nextView) return
   clearDocumentSelection()
@@ -235,12 +298,29 @@ function navigateTo(nextView: typeof currentView.value) {
     triggerNavGlide(dir)
   }
   currentView.value = nextView
-  triggerViewEnter(dir)
 
   void nextTick(() => {
     const nextChild = panelContent.value?.firstElementChild as HTMLElement | null
     if (nextChild) nextChild.scrollTop = viewScrollMemory.get(nextView) ?? 0
+    triggerViewEnter(dir)
   })
+}
+
+async function navigateTo(nextView: PanelViewKey) {
+  if (currentView.value === nextView) return
+  const seq = ++navSeq
+  if (!loadedViews.has(nextView)) {
+    const loader = viewPreloaders[nextView as AsyncPanelViewKey]
+    if (loader) {
+      try {
+        await loader()
+      } catch {
+        // chunk 加载异常时仍回退尝试切换，由 Vue 异步组件兜底
+      }
+      if (seq !== navSeq) return
+    }
+  }
+  commitNavigation(nextView)
 }
 
 function navigateNav(key: (typeof navItems)[number]['key']) {
@@ -286,8 +366,7 @@ function focusNotificationDestination() {
 function openNotificationDestination(view: 'tasks' | 'taskDetail' | 'todo', taskId?: string) {
   if (taskId) taskIdForDetail.value = taskId
   notificationRouteFocus = view === 'tasks' ? '.focus-hero' : view === 'taskDetail' ? '.detail-page' : '.panel-body'
-  navigateTo(view)
-  void nextTick(focusNotificationDestination)
+  void navigateTo(view).then(() => nextTick(focusNotificationDestination))
 }
 
 const taskIdForDetail = ref<string>('')
@@ -624,6 +703,7 @@ function onPanelKeydown(event: KeyboardEvent) {
 
 onMounted(async () => {
   startBridge()
+  schedulePrewarmViews()
   window.addEventListener('keydown', onPanelKeydown)
   if (!('__TAURI_INTERNALS__' in window)) {
     panelAnimState.value = 'steady'
@@ -679,6 +759,8 @@ onMounted(async () => {
 onUnmounted(() => {
   window.removeEventListener('keydown', onPanelKeydown)
   clearCloseFallback()
+  prewarmCancelled = true
+  if (prewarmTimer !== null) window.clearTimeout(prewarmTimer)
   if (navGlideTimer !== null) window.clearTimeout(navGlideTimer)
   if (viewEnterTimer !== null) window.clearTimeout(viewEnterTimer)
   if (uninstallPixelSpark) uninstallPixelSpark()
@@ -765,7 +847,7 @@ async function closeWindow() {
         </div>
       </div>
       <div ref="panelContent" class="panel-body" tabindex="-1">
-        <KeepAlive :include="cachedPanelViews" :max="3">
+        <KeepAlive :include="cachedPanelViews" :max="8">
           <TaskArea
             v-if="currentView === 'tasks'"
             key="tasks"
@@ -1162,19 +1244,19 @@ async function closeWindow() {
   width: 100%;
 }
 
-/* 主页面顺滑阻尼切换（同步挂载期施加于容器，永不死锁且无首帧闪回抽动） */
+/* 主页面柔顺微移淡入（chunk 就绪后触发，3px 极轻位移 + 淡入，零抽搐零空闪） */
 .panel-body.view-enter-next {
-  animation: view-enter-next 210ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: view-enter-next 175ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .panel-body.view-enter-prev {
-  animation: view-enter-prev 210ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: view-enter-prev 175ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 @keyframes view-enter-next {
   from {
-    opacity: 0.45;
-    transform: translate3d(12px, 0, 0);
+    opacity: 0;
+    transform: translate3d(3px, 0, 0);
   }
   to {
     opacity: 1;
@@ -1184,8 +1266,8 @@ async function closeWindow() {
 
 @keyframes view-enter-prev {
   from {
-    opacity: 0.45;
-    transform: translate3d(-12px, 0, 0);
+    opacity: 0;
+    transform: translate3d(-3px, 0, 0);
   }
   to {
     opacity: 1;
@@ -1196,6 +1278,16 @@ async function closeWindow() {
 .workspace-subbar {
   padding: 6px 12px 2px;
   flex-shrink: 0;
+  animation: subbar-fade-in 160ms ease-out both;
+}
+
+@keyframes subbar-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
 }
 
 .workspace-seg {
@@ -1452,7 +1544,8 @@ async function closeWindow() {
 
 @media (prefers-reduced-motion: reduce) {
   .panel-body.view-enter-next,
-  .panel-body.view-enter-prev {
+  .panel-body.view-enter-prev,
+  .workspace-subbar {
     animation: none;
   }
 

@@ -612,6 +612,7 @@ async function handleClearUnpinned() {
   flex: 1 1 0;
   min-height: 0;
   overflow-y: auto;
+  scrollbar-gutter: stable;
   display: flex;
   flex-direction: column;
   gap: 9px;

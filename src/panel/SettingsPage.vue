@@ -1132,6 +1132,7 @@ onUnmounted(() => {
   display: flex;
   flex-direction: column;
   overflow-y: auto;
+  scrollbar-gutter: stable;
   overscroll-behavior: contain;
   color: var(--v2-ink);
 }

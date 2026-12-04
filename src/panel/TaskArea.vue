@@ -716,6 +716,7 @@ function handleDoneTask(taskId: string, event?: MouseEvent) {
   gap: 10px;
   padding: 10px 12px 16px;
   overflow-y: auto;
+  scrollbar-gutter: stable;
   overscroll-behavior: contain;
   background: transparent;
   color: var(--v2-ink);
