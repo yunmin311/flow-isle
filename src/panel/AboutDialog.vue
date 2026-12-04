@@ -8,7 +8,7 @@ import { triggerPixelBurstFromEvent } from '../utils/pixelSpark'
 const emit = defineEmits<{ close: [] }>()
 
 const appName = ref('FlowIsle')
-const appVersion = ref('3.0.0')
+const appVersion = ref('3.1.0')
 const activeTab = ref<'changelog' | 'licenses'>('changelog')
 const logoTapCount = ref(0)
 const easterEggUnlocked = ref(false)
@@ -41,6 +41,17 @@ interface ChangelogEntry {
 }
 
 const changelog: ChangelogEntry[] = [
+  {
+    version: 'v3.1.0',
+    tag: '右键指挥卡 · 磁吸文件口袋 · 伙伴指引',
+    items: [
+      '右键灵动岛双栏指挥卡：保留安静悬停与左键开主面板，右键即刻唤出专注待办快启 + 文件 / 剪贴板 / 电台三签微卡（含 8 频道速切与实时音量条），点击外部即收',
+      '四段磁吸文件暂存口袋：拖文件到灵动岛经历靠近预热、伙伴探头虚线口袋、弹性吸入光波与岛内单行回执，零拷贝收入剪贴板「文件」栏并支持原生 CF_HDROP 一键 Ctrl+V 粘贴',
+      '像素伙伴 5 步交互式新手指引：首发伙伴实时挑选、三大手势与快捷键图示、实时偏好微调，支持设置页随时重播',
+      '防焦虑与游戏友好升级：未读红点三档开关（默认关闭 / 微点 / 数字）、面板自由尺寸调节、模块按需裁剪、全屏游戏自动隐匿并释放全局快捷键',
+      'Windows 端原生应用内热更新（实时下载进度 + 原子替换重启）、里程碑徽章 × 伙伴相册闭环、以及全站 ClearType 亚像素清晰度与 0ms 点击唤醒优化',
+    ],
+  },
   {
     version: 'v3.0.0',
     tag: '全新独立架构',
@@ -101,7 +112,7 @@ const thirdPartyItems = [
   },
 ]
 
-const versionLabel = computed(() => `v${appVersion.value || '3.0.0'}`)
+const versionLabel = computed(() => `v${appVersion.value || '3.1.0'}`)
 
 function handleKeydown(event: KeyboardEvent) {
   if (event.key === 'Escape') {
@@ -117,7 +128,7 @@ onMounted(async () => {
     appVersion.value = await getVersion()
   } catch {
     appName.value = 'FlowIsle'
-    appVersion.value = '3.0.0'
+    appVersion.value = '3.1.0'
   }
 })
 
