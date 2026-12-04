@@ -269,7 +269,7 @@ function triggerViewEnter(dir: 1 | -1) {
       el.classList.remove('view-enter-next', 'view-enter-prev')
       viewEnterClass.value = ''
       viewEnterTimer = null
-    }, 195)
+    }, 240)
   }
 }
 
@@ -1244,19 +1244,19 @@ async function closeWindow() {
   width: 100%;
 }
 
-/* 主页面柔顺微移淡入（chunk 就绪后触发，3px 极轻位移 + 淡入，零抽搐零空闪） */
+/* 主页面与底栏滑块同频轻盈滑入（chunk 就绪后触发，8px 位移 + 0.25→1 淡入 + 220ms 缓动，零抽搐） */
 .panel-body.view-enter-next {
-  animation: view-enter-next 175ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: view-enter-next 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .panel-body.view-enter-prev {
-  animation: view-enter-prev 175ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: view-enter-prev 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 @keyframes view-enter-next {
   from {
-    opacity: 0;
-    transform: translate3d(3px, 0, 0);
+    opacity: 0.25;
+    transform: translate3d(8px, 0, 0);
   }
   to {
     opacity: 1;
@@ -1266,8 +1266,8 @@ async function closeWindow() {
 
 @keyframes view-enter-prev {
   from {
-    opacity: 0;
-    transform: translate3d(-3px, 0, 0);
+    opacity: 0.25;
+    transform: translate3d(-8px, 0, 0);
   }
   to {
     opacity: 1;
