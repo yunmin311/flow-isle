@@ -129,7 +129,7 @@ export function useDockMode() {
         collapseTimer = setTimeout(() => {
           dockExpanded.value = false
           collapseTimer = null
-        }, 240)
+        }, 170)
       }
     } catch {
       // command unavailable; ignore

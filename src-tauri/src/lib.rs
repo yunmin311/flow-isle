@@ -1440,7 +1440,7 @@ mod mouse_hook {
     use windows::Win32::Foundation::{LPARAM, LRESULT, WPARAM};
     use windows::Win32::UI::WindowsAndMessaging::{
         CallNextHookEx, GetMessageW, MSLLHOOKSTRUCT, MSG, SetWindowsHookExW, WH_MOUSE_LL,
-        WM_LBUTTONDOWN, WM_RBUTTONDOWN, WM_RBUTTONUP,
+        WM_LBUTTONDOWN, WM_LBUTTONUP, WM_RBUTTONDOWN, WM_RBUTTONUP,
     };
 
     #[derive(Clone, Copy)]
@@ -1451,6 +1451,8 @@ mod mouse_hook {
 
     pub static PENDING_CLICK: Mutex<Option<(i32, i32, Instant)>> = Mutex::new(None);
     pub static PENDING_RIGHT_CLICK: Mutex<Option<(i32, i32, Instant)>> = Mutex::new(None);
+    /// 记录当前正在进行的左键拖拽起点（按下坐标与时间），用于严格区分「刘海周围普通点击」与「真实拖文件靠近灵动岛」。
+    pub static ACTIVE_LBUTTON_DRAG: Mutex<Option<(i32, i32, Instant)>> = Mutex::new(None);
     static SWALLOW_NEXT_RBUTTONUP: AtomicBool = AtomicBool::new(false);
     static CLICK_WAKE_TX: OnceLock<mpsc::SyncSender<HookWakeEvent>> = OnceLock::new();
 
@@ -1483,15 +1485,30 @@ mod mouse_hook {
                         *slot = Some((info.pt.x, info.pt.y, Instant::now()));
                     }
                     if inside {
+                        if let Ok(mut drag) = ACTIVE_LBUTTON_DRAG.lock() {
+                            *drag = None;
+                        }
                         if let Some(tx) = CLICK_WAKE_TX.get() {
                             let _ = tx.try_send(HookWakeEvent::IslandClick);
                         }
                         return LRESULT(1);
                     }
-                } else if !point_in_island_padded(info.pt.x, info.pt.y, 12) {
-                    if let Some(tx) = CLICK_WAKE_TX.get() {
-                        let _ = tx.try_send(HookWakeEvent::OutsideClick);
+                    if let Ok(mut drag) = ACTIVE_LBUTTON_DRAG.lock() {
+                        *drag = Some((info.pt.x, info.pt.y, Instant::now()));
                     }
+                } else {
+                    if let Ok(mut drag) = ACTIVE_LBUTTON_DRAG.lock() {
+                        *drag = Some((info.pt.x, info.pt.y, Instant::now()));
+                    }
+                    if !point_in_island_padded(info.pt.x, info.pt.y, 12) {
+                        if let Some(tx) = CLICK_WAKE_TX.get() {
+                            let _ = tx.try_send(HookWakeEvent::OutsideClick);
+                        }
+                    }
+                }
+            } else if msg == WM_LBUTTONUP {
+                if let Ok(mut drag) = ACTIVE_LBUTTON_DRAG.lock() {
+                    *drag = None;
                 }
             } else if msg == WM_RBUTTONDOWN {
                 let info = &*(lparam.0 as *const MSLLHOOKSTRUCT);
@@ -1591,13 +1608,40 @@ fn is_dragging_near_island<R: Runtime>(window: &WebviewWindow<R>) -> bool {
     use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON};
     let lbutton_down = unsafe { (GetAsyncKeyState(VK_LBUTTON.0 as i32) as u16 & 0x8000) != 0 };
     if !lbutton_down {
+        if let Ok(mut drag) = mouse_hook::ACTIVE_LBUTTON_DRAG.lock() {
+            *drag = None;
+        }
         return false;
     }
+    let drag_origin = mouse_hook::ACTIVE_LBUTTON_DRAG
+        .lock()
+        .ok()
+        .and_then(|slot| *slot);
+    let Some((down_x, down_y, down_at)) = drag_origin else {
+        return false;
+    };
     let Some(layout) = island_layout() else { return false };
     let Ok(scale) = window.scale_factor() else { return false };
     let (mx, my) = mouse_position_raw();
-    let pad_x = (96.0 * scale).round();
-    let pad_bottom = (72.0 * scale).round();
+
+    // 严格过滤刘海周围的普通单击与短按：必须持续按住 >= 110ms 且移动距离 >= 36px 才视为真实拖拽
+    let travel = (mx - down_x as f64).hypot(my - down_y as f64);
+    if down_at.elapsed().as_millis() < 110 || travel < 36.0 * scale {
+        return false;
+    }
+
+    // 若起手点在顶部标签栏区域内（如横向拖动浏览器标签页），只有真正拖到灵动岛本体上方才放行
+    let started_below_topbar = (down_y as f64) > (layout.y + layout.h) as f64 + 28.0 * scale;
+    let directly_over = mx >= (layout.x as f64) - 12.0 * scale
+        && mx <= (layout.x + layout.w) as f64 + 12.0 * scale
+        && my >= 0.0
+        && my <= (layout.y + layout.h) as f64 + 14.0 * scale;
+    if !started_below_topbar && !directly_over {
+        return false;
+    }
+
+    let pad_x = (56.0 * scale).round();
+    let pad_bottom = (44.0 * scale).round();
     mx >= (layout.x as f64) - pad_x
         && mx <= (layout.x + layout.w) as f64 + pad_x
         && my >= 0.0

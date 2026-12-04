@@ -942,7 +942,7 @@ function runPanelMotion(phase: "open" | "close") {
     panelMotionTimer = window.setTimeout(() => {
         panelMotionState.value = "idle";
         panelMotionTimer = null;
-    }, phase === "open" ? 390 : 250);
+    }, phase === "open" ? 185 : 145);
 }
 
 function stopLocalCountdown() {
@@ -1466,21 +1466,21 @@ onUnmounted(() => {
 }
 
 .strip-morph-enter-active {
-    transition: opacity 280ms ease 90ms, transform 340ms cubic-bezier(0.22, 1, 0.36, 1) 70ms;
+    transition: opacity 130ms var(--ease-out-crisp, cubic-bezier(0.16, 1, 0.3, 1)), transform 145ms var(--ease-out-crisp, cubic-bezier(0.16, 1, 0.3, 1));
 }
 
 .strip-morph-leave-active {
-    transition: opacity 220ms ease, transform 280ms cubic-bezier(0.22, 1, 0.36, 1);
+    transition: opacity 95ms var(--ease-exit, cubic-bezier(0.32, 0, 0.67, 0)), transform 110ms var(--ease-exit, cubic-bezier(0.32, 0, 0.67, 0));
 }
 
 .strip-morph-enter-from {
     opacity: 0;
-    transform: translate3d(0, 3px, 0) scaleX(1.35) scaleY(0.7);
+    transform: translate3d(0, 2px, 0) scaleX(1.12) scaleY(0.85);
 }
 
 .strip-morph-leave-to {
     opacity: 0;
-    transform: translate3d(0, -6px, 0) scaleX(1.65) scaleY(0.45);
+    transform: translate3d(0, -3px, 0) scaleX(1.18) scaleY(0.75);
 }
 
 .capsule-body {
@@ -1490,38 +1490,38 @@ onUnmounted(() => {
 }
 
 .capsule-body-morph-enter-active {
-    transition: opacity 320ms ease 85ms, transform 400ms cubic-bezier(0.22, 1.06, 0.36, 1) 50ms;
+    transition: opacity 140ms var(--ease-out-crisp, cubic-bezier(0.16, 1, 0.3, 1)), transform 155ms var(--ease-out-crisp, cubic-bezier(0.16, 1, 0.3, 1));
 }
 
 .capsule-body-morph-leave-active {
-    transition: opacity 200ms ease, transform 240ms cubic-bezier(0.4, 0, 0.6, 1);
+    transition: opacity 95ms var(--ease-exit, cubic-bezier(0.32, 0, 0.67, 0)), transform 110ms var(--ease-exit, cubic-bezier(0.32, 0, 0.67, 0));
 }
 
 .capsule-body-morph-enter-from {
     opacity: 0;
-    transform: translate3d(0, -4px, 0) scale(0.9);
+    transform: translate3d(0, -3px, 0) scale(0.96);
 }
 
 .capsule-body-morph-leave-to {
     opacity: 0;
-    transform: translate3d(0, -4px, 0) scale(0.92);
+    transform: translate3d(0, -3px, 0) scale(0.96);
 }
 
 .island-phase-enter-active,
 .island-phase-leave-active {
     position: absolute;
     inset: 0;
-    transition: opacity 320ms cubic-bezier(0.22, 1, 0.36, 1), transform 340ms cubic-bezier(0.22, 1, 0.36, 1);
+    transition: opacity 165ms var(--ease-out-crisp, cubic-bezier(0.16, 1, 0.3, 1)), transform 175ms var(--ease-out-crisp, cubic-bezier(0.16, 1, 0.3, 1));
 }
 
 .island-phase-enter-from {
     opacity: 0;
-    transform: translate3d(0, 5px, 0) scale(0.97);
+    transform: translate3d(0, 3px, 0);
 }
 
 .island-phase-leave-to {
     opacity: 0;
-    transform: translate3d(0, -5px, 0) scale(0.97);
+    transform: translate3d(0, -3px, 0);
 }
 
 .capsule-shell :deep(.dock-strip) {
@@ -1772,17 +1772,17 @@ onUnmounted(() => {
 }
 
 .pocket-swap-enter-active {
-    transition: opacity 150ms ease, transform 190ms cubic-bezier(0.2, 1.06, 0.34, 1);
+    transition: opacity 130ms var(--ease-out-crisp, cubic-bezier(0.16, 1, 0.3, 1)), transform 150ms var(--ease-out-crisp, cubic-bezier(0.16, 1, 0.3, 1));
 }
 
 .pocket-swap-leave-active {
-    transition: opacity 85ms ease;
+    transition: opacity 75ms var(--ease-exit, cubic-bezier(0.32, 0, 0.67, 0));
     pointer-events: none;
 }
 
 .pocket-swap-enter-from {
     opacity: 0;
-    transform: translate3d(0, -4px, 0) scale(0.97);
+    transform: translate3d(0, -3px, 0) scale(0.98);
 }
 
 .pocket-swap-leave-to {
@@ -1824,17 +1824,17 @@ onUnmounted(() => {
 }
 
 .capsule-shell {
-    /* V2：整体矿石玻璃壳，去除昂贵逐帧 backdrop-filter 重算以确保 60/120fps 顺滑形变 */
+    /* V2：整体矿石玻璃壳，批判性阻尼紧致形变（175ms 无果冻回弹，跟手利落） */
     background: var(--panel-ambient-bg), var(--island-shell-bg, var(--v2-shell));
     border: 1px solid var(--panel-shell-border);
     box-shadow: var(--island-shell-edge);
     overflow: clip;
     transition:
-        width 0.21s cubic-bezier(0.2, 1.06, 0.34, 1),
-        height 0.21s cubic-bezier(0.2, 1.06, 0.34, 1),
-        border-radius 0.21s cubic-bezier(0.2, 1.06, 0.34, 1),
-        background 0.22s ease,
-        border-color 0.2s ease;
+        width var(--motion-morph-in, 175ms) var(--ease-out-crisp, cubic-bezier(0.16, 1, 0.3, 1)),
+        height var(--motion-morph-in, 175ms) var(--ease-out-crisp, cubic-bezier(0.16, 1, 0.3, 1)),
+        border-radius var(--motion-morph-in, 175ms) var(--ease-out-crisp, cubic-bezier(0.16, 1, 0.3, 1)),
+        background 160ms ease,
+        border-color 140ms ease;
     contain: layout style;
 }
 
@@ -1883,12 +1883,12 @@ onUnmounted(() => {
 }
 
 .capsule-shell.strip-mode {
-    /* 收回刘海：保留液体表面张力回拉节奏 */
+    /* 收回刘海：干脆利落收束（140ms 零拖尾） */
     transition:
-        width 0.24s cubic-bezier(0.32, 0.04, 0.24, 1),
-        height 0.24s cubic-bezier(0.32, 0.04, 0.24, 1),
-        border-radius 0.24s cubic-bezier(0.32, 0.04, 0.24, 1),
-        background 0.28s ease;
+        width var(--motion-morph-out, 140ms) var(--ease-exit, cubic-bezier(0.32, 0, 0.67, 0)),
+        height var(--motion-morph-out, 140ms) var(--ease-exit, cubic-bezier(0.32, 0, 0.67, 0)),
+        border-radius var(--motion-morph-out, 140ms) var(--ease-exit, cubic-bezier(0.32, 0, 0.67, 0)),
+        background 160ms ease;
     background: var(--island-shell-bg, var(--v2-shell));
 }
 
@@ -1921,12 +1921,12 @@ onUnmounted(() => {
 
 .panel-launching {
     will-change: transform;
-    animation: island-release 380ms cubic-bezier(0.22, 1, 0.36, 1) both;
+    animation: island-release 170ms var(--ease-out-crisp, cubic-bezier(0.16, 1, 0.3, 1)) both;
 }
 
 .panel-receiving {
     will-change: transform;
-    animation: island-receive 250ms cubic-bezier(0.22, 1, 0.36, 1) both;
+    animation: island-receive 140ms var(--ease-out-crisp, cubic-bezier(0.16, 1, 0.3, 1)) both;
 }
 
 @keyframes island-release {
@@ -1934,12 +1934,8 @@ onUnmounted(() => {
         transform: translate3d(0, 0, 0) scale(1, 1);
     }
 
-    36% {
-        transform: translate3d(0, 2px, 0) scale(0.972, 0.94);
-    }
-
-    74% {
-        transform: translate3d(0, -0.5px, 0) scale(1.008, 1.012);
+    45% {
+        transform: translate3d(0, 1.5px, 0) scale(0.985, 0.96);
     }
 
     100% {
@@ -1952,12 +1948,8 @@ onUnmounted(() => {
         transform: translate3d(0, 0, 0) scale(1, 1);
     }
 
-    42% {
-        transform: translate3d(0, -1px, 0) scale(0.968, 0.93);
-    }
-
-    80% {
-        transform: translate3d(0, 0.5px, 0) scale(1.006, 1.008);
+    45% {
+        transform: translate3d(0, -1px, 0) scale(0.985, 0.965);
     }
 
     100% {
