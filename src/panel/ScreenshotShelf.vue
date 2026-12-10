@@ -1,15 +1,84 @@
 <script setup lang="ts">
-import { onUnmounted, ref } from 'vue'
-import { useScreenshots } from '../composables/useScreenshots'
+import { computed, onUnmounted, ref } from 'vue'
+import { useScreenshots, type ScreenshotRecord } from '../composables/useScreenshots'
 import { formatNotifTime } from '../composables/useNotifications'
 import { triggerPixelDissolveAtElement } from '../utils/pixelSpark'
-const { records, enabled, error, setEnabled, copyScreenshot, removeScreenshot, clearScreenshots } = useScreenshots()
+const { records, enabled, error, setEnabled, copyScreenshot, removeScreenshot, clearScreenshots, loadOriginalScreenshot } = useScreenshots()
 const expanded = ref(false)
 const status = ref('')
 const copying = ref<string | null>(null)
 const clearing = ref(false)
 const confirmingClear = ref(false)
+const previewShot = ref<ScreenshotRecord | null>(null)
+const previewSrc = ref('')
+const previewLoading = ref(false)
+const previewZoom = ref<number | 'fit'>('fit')
+const lightboxTarget = ref<string>('body')
+let previewReqId = 0
 let statusTimer: number | null = null
+
+const previewZoomLabel = computed(() => (previewZoom.value === 'fit' ? '适应' : `${Math.round(previewZoom.value * 100)}%`))
+
+function onLightboxKeydown(event: KeyboardEvent) {
+  if (!previewShot.value) return
+  if (event.key === 'Escape') {
+    event.preventDefault()
+    event.stopPropagation()
+    closePreview()
+  }
+}
+
+async function openPreview(shot: ScreenshotRecord) {
+  const reqId = ++previewReqId
+  lightboxTarget.value = typeof document !== 'undefined' && document.querySelector('.panel-card') ? '.panel-card' : 'body'
+  previewShot.value = shot
+  previewSrc.value = shot.thumbnail
+  previewZoom.value = 'fit'
+  previewLoading.value = true
+  window.addEventListener('keydown', onLightboxKeydown, true)
+  try {
+    const full = await loadOriginalScreenshot(shot.id)
+    if (reqId === previewReqId && previewShot.value?.id === shot.id) {
+      previewSrc.value = full
+    }
+  } catch {
+    if (reqId === previewReqId) {
+      setStatus('原图加载失败，当前显示缩略图')
+    }
+  } finally {
+    if (reqId === previewReqId) {
+      previewLoading.value = false
+    }
+  }
+}
+
+function closePreview() {
+  previewReqId++
+  previewShot.value = null
+  previewSrc.value = ''
+  previewLoading.value = false
+  previewZoom.value = 'fit'
+  window.removeEventListener('keydown', onLightboxKeydown, true)
+}
+
+function togglePreviewZoom() {
+  previewZoom.value = previewZoom.value === 'fit' ? 1 : 'fit'
+}
+
+function stepPreviewZoom(delta: number) {
+  const base = previewZoom.value === 'fit' ? 1 : previewZoom.value
+  const next = Math.min(3, Math.max(0.5, Math.round((base + delta) * 4) / 4))
+  previewZoom.value = next
+}
+
+function onPreviewWheel(event: WheelEvent) {
+  if (!previewShot.value) return
+  if (!event.ctrlKey && previewZoom.value === 'fit') return
+  if (event.ctrlKey) {
+    event.preventDefault()
+    stepPreviewZoom(event.deltaY < 0 ? 0.25 : -0.25)
+  }
+}
 
 function clearStatusTimer() {
   if (statusTimer !== null) {
@@ -31,6 +100,7 @@ function setStatus(msg: string) {
 
 onUnmounted(() => {
   clearStatusTimer()
+  window.removeEventListener('keydown', onLightboxKeydown, true)
 })
 
 async function toggleCollection(event: Event) {
@@ -47,7 +117,11 @@ async function copy(id: string) {
 }
 async function discard(id: string) {
   setStatus('')
-  try { await removeScreenshot(id); setStatus('截图已移除') }
+  try {
+    if (previewShot.value?.id === id) closePreview()
+    await removeScreenshot(id)
+    setStatus('截图已移除')
+  }
   catch { setStatus('移除失败，请重试') }
 }
 async function clearAll() {
@@ -88,12 +162,13 @@ async function clearAll() {
     </Transition>
     <TransitionGroup v-if="records.length" name="shot-card" tag="div" class="screenshot-grid" @before-leave="el => triggerPixelDissolveAtElement(el, 'accent')">
       <article v-for="shot in (expanded ? records : records.slice(0, 2))" :key="shot.id" class="screenshot-card">
-        <button class="screenshot-preview" :aria-label="`复制 ${formatNotifTime(shot.time)} 的截图原图`" :disabled="clearing || copying !== null" @click="copy(shot.id)">
+        <button class="screenshot-preview" :aria-label="`查看 ${formatNotifTime(shot.time)} 的截图大图`" :disabled="clearing" title="点击查看大图" @click="openPreview(shot)">
           <img :src="shot.thumbnail" alt="截图缩略图" loading="lazy">
         </button>
         <div class="screenshot-meta"><time>{{ formatNotifTime(shot.time) }}</time><span>{{ shot.width }} × {{ shot.height }}</span></div>
         <div class="screenshot-actions">
           <button :disabled="clearing || copying !== null" @click="copy(shot.id)">{{ copying === shot.id ? '复制中…' : '复制原图' }}</button>
+          <button :disabled="clearing" @click="openPreview(shot)">大图</button>
           <button :disabled="clearing || copying !== null" @click="discard(shot.id)">移除</button>
         </div>
       </article>
@@ -101,6 +176,51 @@ async function clearAll() {
     <p v-else class="screenshot-empty">{{ enabled ? '截图复制后会显示在这里，也支持普通图片' : '已暂停收集剪贴板图片' }}</p>
     <button v-if="records.length > 2" class="screenshot-more" @click="expanded = !expanded">{{ expanded ? '收起' : `查看其余 ${records.length - 2} 张` }}</button>
     <p v-if="error" class="screenshot-error" role="alert">{{ error }}</p>
+
+    <Teleport :to="lightboxTarget">
+      <Transition name="lightbox-fade">
+        <div
+          v-if="previewShot"
+          class="shot-lightbox"
+          role="dialog"
+          aria-modal="true"
+          aria-label="截图大图预览"
+          @click.self="closePreview"
+        >
+          <div class="shot-lightbox-bar">
+            <div class="shot-lightbox-meta">
+              <span class="shot-lightbox-dim">{{ previewShot.width }} × {{ previewShot.height }}</span>
+              <span v-if="previewLoading" class="shot-lightbox-loading">加载原图中…</span>
+              <time v-else class="shot-lightbox-time">{{ formatNotifTime(previewShot.time) }}</time>
+            </div>
+            <div class="shot-lightbox-tools">
+              <button type="button" class="lb-btn" title="缩小" @click="stepPreviewZoom(-0.25)">−</button>
+              <button type="button" class="lb-btn lb-zoom-pill" title="切换适应/100%" @click="togglePreviewZoom">{{ previewZoomLabel }}</button>
+              <button type="button" class="lb-btn" title="放大" @click="stepPreviewZoom(0.25)">+</button>
+              <button
+                type="button"
+                class="lb-btn lb-primary"
+                :disabled="copying !== null"
+                @click="copy(previewShot.id)"
+              >
+                {{ copying === previewShot.id ? '复制中…' : '复制原图' }}
+              </button>
+              <button type="button" class="lb-btn" aria-label="关闭预览" @click="closePreview">关闭</button>
+            </div>
+          </div>
+          <div class="shot-lightbox-stage" :class="{ 'is-zoomed': previewZoom !== 'fit' }" @click.self="closePreview" @wheel="onPreviewWheel">
+            <img
+              :src="previewSrc"
+              :alt="`${previewShot.width} × ${previewShot.height} 截图大图`"
+              class="shot-lightbox-img"
+              :class="{ 'is-fit': previewZoom === 'fit' }"
+              :style="previewZoom === 'fit' ? undefined : { width: `${Math.round(previewShot.width * previewZoom)}px`, height: `${Math.round(previewShot.height * previewZoom)}px` }"
+              @dblclick="togglePreviewZoom"
+            >
+          </div>
+        </div>
+      </Transition>
+    </Teleport>
   </section>
 </template>
 
@@ -259,7 +379,7 @@ async function clearAll() {
   transition: transform 180ms cubic-bezier(0.34, 1.56, 0.64, 1), border-color 140ms ease;
 }
 .screenshot-card:hover { transform: translate3d(0, -1px, 0); border-color: color-mix(in srgb, var(--v2-accent) 34%, var(--v2-line)); }
-.screenshot-preview { width: 100%; height: 90px; display: flex; align-items: center; justify-content: center; border: 0; border-radius: 7px; padding: 4px; background: var(--v2-surface); cursor: copy; }
+.screenshot-preview { width: 100%; height: 90px; display: flex; align-items: center; justify-content: center; border: 0; border-radius: 7px; padding: 4px; background: var(--v2-surface); cursor: zoom-in; }
 .screenshot-preview img { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 4px; }
 .screenshot-meta { margin: 6px 0; font-size: 10.5px; color: var(--v2-muted); flex-wrap: wrap; gap: 2px; }
 .screenshot-actions button, .screenshot-more { border: 0; background: transparent; color: var(--v2-secondary); font: inherit; cursor: pointer; padding: 3px 0; }
@@ -305,5 +425,144 @@ button:focus-visible, .capture-switch:focus-visible { outline: 2px solid var(--v
 }
 .shot-card-move {
   transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.shot-lightbox {
+  position: absolute;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  background: color-mix(in srgb, var(--v2-popover) 94%, transparent);
+  border-radius: inherit;
+  overflow: hidden;
+}
+
+.shot-lightbox-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--v2-line);
+  background: var(--v2-surface);
+  flex-shrink: 0;
+}
+
+.shot-lightbox-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 11px;
+  color: var(--v2-secondary);
+}
+
+.shot-lightbox-dim {
+  font-family: var(--font-mono);
+  font-weight: 600;
+  color: var(--v2-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.shot-lightbox-loading {
+  color: var(--v2-accent);
+  font-size: 10.5px;
+}
+
+.shot-lightbox-time {
+  color: var(--v2-muted);
+  font-size: 10.5px;
+}
+
+.shot-lightbox-tools {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.lb-btn {
+  padding: 3px 7px;
+  min-height: 24px;
+  border-radius: 6px;
+  border: 1px solid var(--v2-line);
+  background: var(--ui-well);
+  color: var(--v2-ink);
+  font-family: var(--font-ui);
+  font-size: 11px;
+  font-weight: 550;
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.lb-btn:hover:not(:disabled) {
+  background: var(--ui-hover);
+  border-color: color-mix(in srgb, var(--v2-accent) 36%, var(--v2-line));
+}
+
+.lb-zoom-pill {
+  min-width: 42px;
+  font-variant-numeric: tabular-nums;
+}
+
+.lb-primary {
+  background: var(--v2-accent-soft);
+  border-color: color-mix(in srgb, var(--v2-accent) 36%, transparent);
+  color: var(--v2-accent);
+  font-weight: 650;
+}
+
+.lb-primary:hover:not(:disabled) {
+  background: var(--v2-accent);
+  color: var(--v2-on-accent);
+}
+
+.shot-lightbox-stage {
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 12px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.shot-lightbox-stage.is-zoomed {
+  align-items: flex-start;
+  justify-content: flex-start;
+}
+
+.shot-lightbox-img {
+  display: block;
+  border-radius: 8px;
+  border: 1px solid var(--v2-line);
+  background: var(--v2-surface);
+  cursor: zoom-in;
+  flex-shrink: 0;
+}
+
+.shot-lightbox-img.is-fit {
+  max-width: 100%;
+  max-height: 100%;
+  width: auto;
+  height: auto;
+  object-fit: contain;
+}
+
+.shot-lightbox-stage.is-zoomed .shot-lightbox-img {
+  cursor: zoom-out;
+}
+
+.lightbox-fade-enter-active,
+.lightbox-fade-leave-active {
+  transition: opacity 160ms ease;
+}
+
+.lightbox-fade-enter-from,
+.lightbox-fade-leave-to {
+  opacity: 0;
 }
 </style>

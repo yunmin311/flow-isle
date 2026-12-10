@@ -62,6 +62,7 @@ const activeTabIndex = computed(() => (activeTab.value === 'images' ? 1 : active
 const activeFilter = ref<'all' | 'pinned' | ClipboardItemKind>('all')
 const copiedId = ref<string | null>(null)
 const copiedFileId = ref<string | null>(null)
+const expandedIds = ref<Set<string>>(new Set())
 const fileDropHover = ref(false)
 const confirmingClearFiles = ref(false)
 const status = ref('')
@@ -188,6 +189,23 @@ function kindLabel(kind: ClipboardItemKind): string {
   if (kind === 'link') return '链接'
   if (kind === 'code') return '代码'
   return '文本'
+}
+
+function isExpandable(item: ClipboardItem): boolean {
+  if (item.text.length > 100) return true
+  const lines = item.text.split(/\r?\n/)
+  return lines.length > 3
+}
+
+function isExpanded(id: string): boolean {
+  return expandedIds.value.has(id)
+}
+
+function toggleExpand(id: string) {
+  const next = new Set(expandedIds.value)
+  if (next.has(id)) next.delete(id)
+  else next.add(id)
+  expandedIds.value = next
 }
 
 async function handleToggleEnabled(event: Event) {
@@ -342,14 +360,9 @@ async function handleClearUnpinned() {
           v-for="item in filteredRecords"
           :key="item.id"
           class="clip-card"
-          :class="{ pinned: item.pinned, copied: copiedId === item.id }"
+          :class="{ pinned: item.pinned, copied: copiedId === item.id, expanded: isExpanded(item.id) }"
         >
-          <button
-            type="button"
-            class="clip-card-main"
-            title="点击立即复制"
-            @click="handleCopy(item, $event)"
-          >
+          <div class="clip-card-main">
             <div class="clip-meta">
               <span class="clip-kind" :class="`kind-${item.kind}`">{{ kindLabel(item.kind) }}</span>
               <span v-if="item.pinned" class="clip-pin-tag">已置顶</span>
@@ -357,10 +370,25 @@ async function handleClearUnpinned() {
               <span class="clip-chars">{{ item.charCount }} 字</span>
               <time class="clip-time">{{ formatNotifTime(item.time) }}</time>
             </div>
-            <div class="clip-preview" :class="{ 'is-code': item.kind === 'code', 'is-link': item.kind === 'link' }">
+            <div
+              class="clip-preview"
+              :class="{
+                'is-code': item.kind === 'code',
+                'is-link': item.kind === 'link',
+                'is-expanded': isExpanded(item.id),
+              }"
+            >
               {{ item.text }}
             </div>
-          </button>
+            <button
+              v-if="isExpandable(item)"
+              type="button"
+              class="clip-expand-toggle"
+              @click="toggleExpand(item.id)"
+            >
+              {{ isExpanded(item.id) ? '收起全文' : '展开全文' }}
+            </button>
+          </div>
 
           <div class="clip-actions">
             <button type="button" class="clip-act primary" @click="handleCopy(item, $event)">
@@ -999,6 +1027,9 @@ async function handleClearUnpinned() {
   color: inherit;
   font-family: inherit;
   text-align: left;
+}
+
+.file-card-main {
   cursor: pointer;
 }
 
@@ -1057,6 +1088,32 @@ async function handleClearUnpinned() {
   overflow: hidden;
   user-select: text;
   -webkit-user-select: text;
+  cursor: text;
+}
+
+.clip-preview.is-expanded {
+  display: block;
+  -webkit-line-clamp: unset;
+  overflow: visible;
+}
+
+.clip-expand-toggle {
+  align-self: flex-start;
+  margin-top: 1px;
+  padding: 1px 6px;
+  border-radius: 5px;
+  border: 0;
+  background: var(--ui-well);
+  color: var(--v2-accent);
+  font-family: inherit;
+  font-size: 10.5px;
+  font-weight: 550;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.clip-expand-toggle:hover {
+  background: var(--v2-accent-soft);
 }
 
 .clip-preview.is-code {

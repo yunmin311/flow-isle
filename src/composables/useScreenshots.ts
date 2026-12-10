@@ -182,7 +182,16 @@ async function copyScreenshot(id: string) {
   })
 }
 
+async function loadOriginalScreenshot(id: string): Promise<string> {
+  if (!validId(id)) throw new Error('Invalid screenshot')
+  const data: string = JSON.parse(await readTextFile(`${DIR}/${id}.json`, options))
+  if (typeof data !== 'string' || !data.startsWith('data:image/png;base64,')) {
+    throw new Error('Invalid image')
+  }
+  return data
+}
+
 export function useScreenshots() {
   void startScreenshotCollection()
-  return { records: readonly(records), enabled: readonly(enabled), error: readonly(error), setEnabled, removeScreenshot, clearScreenshots, copyScreenshot }
+  return { records: readonly(records), enabled: readonly(enabled), error: readonly(error), setEnabled, removeScreenshot, clearScreenshots, copyScreenshot, loadOriginalScreenshot }
 }

@@ -47,7 +47,8 @@ body,
 .panel-root .reader-body,
 .panel-root .reader-meta,
 .panel-root .notif-detail,
-.panel-root .notif-title {
+.panel-root .notif-title,
+.panel-root .clip-preview {
   user-select: text;
   -webkit-user-select: text;
 }
