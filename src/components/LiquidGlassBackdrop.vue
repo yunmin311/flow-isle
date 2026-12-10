@@ -1,13 +1,18 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
-import { getCurrentWindow } from '@tauri-apps/api/window'
 
 interface BackdropCaptureResult {
   width: number
   height: number
   rgba_base64: string
+  unchanged?: boolean
+  capture_excluded?: boolean
 }
+
+type CaptureRect = { x: number; y: number; width: number; height: number }
+type CaptureOptions = { force?: boolean; maxDim?: number }
+type CaptureStatus = 'updated' | 'unchanged' | 'unsupported' | 'error'
 
 const props = withDefaults(
   defineProps<{
@@ -16,6 +21,7 @@ const props = withDefaults(
     opacity: number
     radius?: number
     refractionEnabled?: boolean
+    live?: boolean
     captureTrigger?: number
     tintHex?: string
     accentHex?: string
@@ -23,6 +29,7 @@ const props = withDefaults(
   {
     radius: 22,
     refractionEnabled: true,
+    live: false,
     captureTrigger: 0,
     tintHex: '#1c1815',
     accentHex: '#cf8e6d',
@@ -31,13 +38,21 @@ const props = withDefaults(
 
 const canvasRef = ref<HTMLCanvasElement | null>(null)
 const hasTexture = ref(false)
+const isTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
+const refractionActive = computed(() => props.refractionEnabled && (!isTauri || props.opacity < 0.995))
 
 let gl: WebGL2RenderingContext | null = null
 let program: WebGLProgram | null = null
 let texture: WebGLTexture | null = null
 let vao: WebGLVertexArrayObject | null = null
 let resizeObserver: ResizeObserver | null = null
-let captureInFlight = false
+let captureInFlight: Promise<CaptureStatus> | null = null
+let releaseInFlight: Promise<void> | null = null
+let liveTimer: number | null = null
+let liveTickInFlight = false
+let liveCaptureSupported = true
+let idleStreak = 0
+let disposed = false
 let texWidth = 0
 let texHeight = 0
 
@@ -242,7 +257,7 @@ function initWebGL(): boolean {
 }
 
 function renderFrame() {
-  if (!gl || !program || !texture || !vao || !hasTexture.value || !props.refractionEnabled) return
+  if (!gl || !program || !texture || !vao || !hasTexture.value || !refractionActive.value) return
   const canvas = canvasRef.value
   if (!canvas) return
 
@@ -310,15 +325,30 @@ function decodeBase64ToBytes(b64: string): Uint8Array {
   return out
 }
 
-async function refreshCapture(rect?: { x: number; y: number; width: number; height: number }) {
-  if (!props.refractionEnabled) return
-  if (typeof window === 'undefined') return
-  if (captureInFlight) return
-  if (!gl && !initWebGL()) return
+async function refreshCapture(rect?: CaptureRect, opts?: CaptureOptions): Promise<CaptureStatus> {
+  // An open-time snapshot targets the final panel bounds, even if an earlier
+  // live capture is still finishing.
+  while (rect && captureInFlight) {
+    await captureInFlight
+  }
+  if (disposed || typeof window === 'undefined' || !props.refractionEnabled) return 'unsupported'
+  if (!refractionActive.value) return 'unchanged'
+
+  // The open event and live startup can share a frame without overlapping native captures.
+  if (!captureInFlight) {
+    captureInFlight = captureFrame(rect, opts).finally(() => {
+      captureInFlight = null
+    })
+  }
+  return captureInFlight
+}
+
+async function captureFrame(rect?: CaptureRect, opts?: CaptureOptions): Promise<CaptureStatus> {
+  if (!gl && !initWebGL()) return 'unsupported'
 
   // Browser-only live preview hook: sample the preview stage's wallpaper canvas directly
   // so WebGL2 perimeter refraction, RGB dispersion, and blur run live outside Tauri too.
-  if (!('__TAURI_INTERNALS__' in window)) {
+  if (!isTauri) {
     const previewProvider = (window as unknown as {
       __FLOWISLE_PREVIEW_BACKDROP__?: () => HTMLCanvasElement | null
     }).__FLOWISLE_PREVIEW_BACKDROP__
@@ -330,43 +360,31 @@ async function refreshCapture(rect?: { x: number; y: number; width: number; heig
       texHeight = sourceCanvas.height
       hasTexture.value = true
       renderFrame()
+      return 'updated'
     }
-    return
+    return 'unsupported'
   }
 
-  captureInFlight = true
   try {
-    let x: number
-    let y: number
-    let width: number
-    let height: number
-    if (rect && rect.width > 0 && rect.height > 0) {
-      x = Math.round(rect.x)
-      y = Math.round(rect.y)
-      width = Math.round(rect.width)
-      height = Math.round(rect.height)
-    } else {
-      const win = getCurrentWindow()
-      const [pos, size] = await Promise.all([win.outerPosition(), win.outerSize()])
-      x = pos.x
-      y = pos.y
-      width = size.width
-      height = size.height
-    }
-
-    if (width <= 0 || height <= 0) return
+    if (releaseInFlight) await releaseInFlight
+    if (disposed || !refractionActive.value) return 'unchanged'
 
     const res = await invoke<BackdropCaptureResult>('capture_panel_backdrop', {
-      x,
-      y,
-      width,
-      height,
-      maxDim: 280,
+      x: rect?.x ?? null,
+      y: rect?.y ?? null,
+      width: rect?.width ?? null,
+      height: rect?.height ?? null,
+      maxDim: opts?.maxDim ?? (opts?.force ? 260 : 210),
+      force: opts?.force ?? false,
     })
 
-    if (!gl || !texture || !res || res.width <= 0 || res.height <= 0) return
+    if (res.capture_excluded === false) liveCaptureSupported = false
+    if (res.unchanged || disposed || !refractionActive.value) return 'unchanged'
+    // Only the explicit open-time rectangle is sampled while the panel is offscreen.
+    if (res.capture_excluded === false && !rect) return 'unsupported'
+    if (!gl || !texture || res.width <= 0 || res.height <= 0) return 'error'
     const bytes = decodeBase64ToBytes(res.rgba_base64)
-    if (bytes.byteLength < res.width * res.height * 4) return
+    if (bytes.byteLength !== res.width * res.height * 4) return 'error'
 
     gl.bindTexture(gl.TEXTURE_2D, texture)
     if (res.width !== texWidth || res.height !== texHeight) {
@@ -388,13 +406,87 @@ async function refreshCapture(rect?: { x: number; y: number; width: number; heig
     }
     hasTexture.value = true
     renderFrame()
-  } catch {
-    // Graceful silent fallback on non-Windows or unsupported WebGL2 environments
-    hasTexture.value = false
-  } finally {
-    captureInFlight = false
+    return 'updated'
+  } catch (error) {
+    if (String(error) === 'backdrop capture is only supported on Windows') {
+      liveCaptureSupported = false
+      return 'unsupported'
+    }
+    return 'error'
   }
 }
+
+function canCaptureLive() {
+  return !disposed && props.live && refractionActive.value && liveCaptureSupported && !document.hidden
+}
+
+function stopLiveCapture() {
+  if (liveTimer !== null) {
+    window.clearTimeout(liveTimer)
+    liveTimer = null
+  }
+}
+
+function scheduleLiveTick(delay: number) {
+  liveTimer = window.setTimeout(() => {
+    liveTimer = null
+    if (canCaptureLive()) void runLiveTick()
+  }, delay)
+}
+
+async function runLiveTick(force = false) {
+  liveTickInFlight = true
+  let result: CaptureStatus
+  try {
+    result = await refreshCapture(undefined, force ? { force: true, maxDim: 240 } : undefined)
+  } catch {
+    result = 'error'
+  } finally {
+    liveTickInFlight = false
+  }
+  if (!canCaptureLive() || result === 'unsupported') return
+
+  if (result === 'updated') {
+    idleStreak = 0
+    scheduleLiveTick(45)
+  } else if (result === 'unchanged') {
+    idleStreak++
+    scheduleLiveTick(idleStreak < 8 ? 55 : idleStreak < 20 ? 95 : 150)
+  } else {
+    scheduleLiveTick(500)
+  }
+}
+
+function syncLiveCapture() {
+  if (!canCaptureLive()) {
+    stopLiveCapture()
+  } else if (liveTimer === null && !liveTickInFlight) {
+    idleStreak = 0
+    void runLiveTick(true)
+  }
+}
+
+function releaseCaptureExclusion() {
+  if (releaseInFlight) return
+  // Restore screenshot visibility after any capture that could still enable exclusion.
+  releaseInFlight = Promise.resolve(captureInFlight)
+    .catch(() => {})
+    .then(() => invoke('set_panel_capture_excluded', { excluded: false }))
+    .then(() => {}, () => {})
+    .finally(() => {
+      releaseInFlight = null
+    })
+}
+
+watch(
+  () => [props.live, props.refractionEnabled, props.opacity],
+  () => {
+    if (!props.refractionEnabled) hasTexture.value = false
+    if (!isTauri) return
+    syncLiveCapture()
+    if (!refractionActive.value) releaseCaptureExclusion()
+  },
+)
 
 watch(
   () => [
@@ -407,10 +499,6 @@ watch(
     props.accentHex,
   ],
   () => {
-    if (!props.refractionEnabled) {
-      hasTexture.value = false
-      return
-    }
     renderFrame()
   },
 )
@@ -425,14 +513,18 @@ watch(
 )
 
 function onPreviewBackdropReady() {
-  if (!('__TAURI_INTERNALS__' in window) && props.refractionEnabled) {
+  if (!isTauri && props.refractionEnabled) {
     void refreshCapture()
   }
 }
 
 onMounted(() => {
   initWebGL()
-  if (typeof window !== 'undefined' && !('__TAURI_INTERNALS__' in window)) {
+  if (isTauri) {
+    document.addEventListener('visibilitychange', syncLiveCapture)
+    syncLiveCapture()
+    if (!refractionActive.value) releaseCaptureExclusion()
+  } else {
     window.addEventListener('flowisle:preview-backdrop-ready', onPreviewBackdropReady)
     window.setTimeout(() => {
       if (props.refractionEnabled) void refreshCapture()
@@ -447,7 +539,12 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
-  if (typeof window !== 'undefined') {
+  disposed = true
+  stopLiveCapture()
+  if (isTauri) {
+    document.removeEventListener('visibilitychange', syncLiveCapture)
+    releaseCaptureExclusion()
+  } else {
     window.removeEventListener('flowisle:preview-backdrop-ready', onPreviewBackdropReady)
   }
   resizeObserver?.disconnect()
@@ -470,7 +567,7 @@ defineExpose({ refreshCapture })
   <canvas
     ref="canvasRef"
     class="panel-backdrop liquid-glass-backdrop"
-    :class="{ 'is-active': hasTexture && refractionEnabled }"
+    :class="{ 'is-active': hasTexture && refractionActive }"
     aria-hidden="true"
   />
 </template>

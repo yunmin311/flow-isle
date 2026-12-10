@@ -3475,6 +3475,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             backdrop_capture::capture_panel_backdrop,
+            backdrop_capture::set_panel_capture_excluded,
             screenshot_clipboard::clipboard_image_state,
             screenshot_clipboard::copy_clipboard_text,
             screenshot_clipboard::copy_screenshot_image,

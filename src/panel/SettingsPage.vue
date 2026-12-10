@@ -580,9 +580,9 @@ onUnmounted(() => {
 
       <div class="update-toggle-row" style="margin-top: 10px;">
         <div class="update-copy">
-          <span class="update-label"><HintTip label="桌面光学边缘折射（Windows）" text="打开面板瞬间低开销采样背后桌面，由 WebGL2 着色器实时渲染圆角边缘折射与轻微色散；关闭或非 Windows 环境自动走纯光学边光" /></span>
+          <span class="update-label"><HintTip label="桌面实时光学折射（Windows）" text="实时采样背后桌面并由 WebGL2 着色器渲染动态圆角折射、高斯柔焦与轻微色散，背后页面滚动或播放视频时同步流动；静止时自动降频几乎零开销（注：开启期间系统会隐藏本面板于外部截屏之外，如需截取面板本身可临时关闭）" /></span>
         </div>
-        <label class="switch" aria-label="桌面光学边缘折射">
+        <label class="switch" aria-label="桌面实时光学折射（Windows）">
           <input v-model="settings.glassRefraction" type="checkbox" />
           <span class="switch-track"></span>
         </label>

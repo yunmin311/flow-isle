@@ -73,7 +73,8 @@ interface PanelTransitionMetrics {
 const { startBridge } = useTimerBridge()
 const { settings, settingsReady, activeTheme, resolvedColorMode } = useSettings()
 const backdropRef = ref<InstanceType<typeof LiquidGlassBackdrop> | null>(null)
-const backdropCaptureNonce = ref(0)
+const panelLive = ref(false)
+let panelTransitionGeneration = 0
 
 const shellTintHex = computed(() =>
   resolvedColorMode.value === 'dark' ? activeTheme.value.darkShell : activeTheme.value.lightShell,
@@ -638,6 +639,8 @@ async function onWindowTransition(rawPayload: WindowTransitionPayload) {
   const inlineMetrics = typeof rawPayload === 'object' && rawPayload ? rawPayload.metrics ?? null : null
 
   if (phase === 'open') {
+    const generation = ++panelTransitionGeneration
+    panelLive.value = false
     isClosing.value = false
     panelAnimState.value = 'hidden'
     if (inlineMetrics) {
@@ -645,24 +648,31 @@ async function onWindowTransition(rawPayload: WindowTransitionPayload) {
     } else {
       await prepareTransitionVars()
     }
+    if (generation !== panelTransitionGeneration) return
     void invoke('emit_island_panel_motion', { phase: 'open' })
+    const captureBackdrop = !IS_MACOS && settings.value.glassRefraction !== false && settings.value.panelOpacity < 0.995
+    if (captureBackdrop && inlineMetrics) {
+      // 在面板移回屏幕前取首帧，旧版 Windows 也能得到干净的打开快照。
+      await backdropRef.value?.refreshCapture(
+        {
+          x: inlineMetrics.panel_x,
+          y: inlineMetrics.panel_y,
+          width: inlineMetrics.panel_width,
+          height: inlineMetrics.panel_height,
+        },
+        { force: true, maxDim: 260 },
+      )
+    }
+    if (generation !== panelTransitionGeneration) return
     try {
       await invoke('position_panel_under_island')
     } catch {
       // 命令不可用时忽略
     }
-    // 面板展开前瞬间采样背后纯净桌面区域，用于 Windows WebGL2 真实边缘折射
-    if (!IS_MACOS && settings.value.glassRefraction !== false && settings.value.panelOpacity < 0.995) {
-      void backdropRef.value?.refreshCapture(
-        inlineMetrics
-          ? {
-              x: inlineMetrics.panel_x,
-              y: inlineMetrics.panel_y,
-              width: inlineMetrics.panel_width,
-              height: inlineMetrics.panel_height,
-            }
-          : undefined,
-      )
+    if (generation !== panelTransitionGeneration) return
+    panelLive.value = true
+    if (captureBackdrop && !inlineMetrics) {
+      void backdropRef.value?.refreshCapture(undefined, { force: true, maxDim: 260 })
     }
     pulsePanelGlass(460)
     runOpenAnimation()
@@ -670,11 +680,14 @@ async function onWindowTransition(rawPayload: WindowTransitionPayload) {
   }
 
   if (phase === 'close') {
+    const generation = ++panelTransitionGeneration
+    panelLive.value = false
     if (inlineMetrics) {
       applyTransitionVars(inlineMetrics)
     } else {
       await prepareTransitionVars()
     }
+    if (generation !== panelTransitionGeneration) return
     void invoke('emit_island_panel_motion', { phase: 'close' })
     await runCloseAnimation()
   }
@@ -780,6 +793,7 @@ onMounted(async () => {
 })
 
 onUnmounted(() => {
+  panelTransitionGeneration++
   window.removeEventListener('keydown', onPanelKeydown)
   clearCloseFallback()
   prewarmCancelled = true
@@ -798,6 +812,8 @@ onUnmounted(() => {
 async function closeWindow() {
   if (isClosing.value || panelAnimState.value === 'closing') return
   isClosing.value = true
+  panelTransitionGeneration++
+  panelLive.value = false
   await invoke('animate_panel_close')
 }
 </script>
@@ -825,7 +841,7 @@ async function closeWindow() {
         :color-mode="resolvedColorMode"
         :opacity="settings.panelOpacity"
         :refraction-enabled="!IS_MACOS && settings.glassRefraction !== false"
-        :capture-trigger="backdropCaptureNonce"
+        :live="panelLive"
         :tint-hex="shellTintHex"
         :accent-hex="shellAccentHex"
       />
