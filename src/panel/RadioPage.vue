@@ -4,6 +4,10 @@ import { useRadio, type StationCategory, type RadioStation } from '../composable
 import { triggerPixelBurstFromEvent } from '../utils/pixelSpark'
 import BackButton from './BackButton.vue'
 import StatNumber from '../components/StatNumber.vue'
+import PixelSceneStrip, { type PixelSceneVariant } from '../components/PixelSceneStrip.vue'
+import { useSettings } from '../composables/useSettings'
+
+const { resolvedColorMode } = useSettings()
 
 const emit = defineEmits<{ back: [] }>()
 
@@ -51,6 +55,19 @@ const categoryTabs = computed(() =>
 const activeCategoryStations = computed(() =>
   stations.value.filter(s => s.category === activeCategory.value),
 )
+
+const radioSceneVariant = computed<PixelSceneVariant>(() => {
+  const haystack = (
+    (currentStation.value?.category ?? '')
+    + ' '
+    + (currentStation.value?.name ?? '')
+    + ' '
+    + activeCategory.value
+  ).toLowerCase()
+  if (/rain|noise|storm|ocean|wave|water|雨|白噪|海|雷|风/.test(haystack)) return 'rain'
+  if (/lofi|lo-fi|jazz|night|city|synth|chill|爵士|夜|城|电音|蒸汽/.test(haystack)) return 'city'
+  return 'meadow'
+})
 
 function stepStation(delta: -1 | 1) {
   const list = stations.value
@@ -313,6 +330,14 @@ const SPECTRUM_BARS = [42, 76, 58, 92, 66, 84, 52, 96, 70, 82, 48, 64]
           </template>
         </div>
         <div class="radio-deck-screen" :class="{ active: playing, loading }" aria-hidden="true">
+          <PixelSceneStrip
+            :variant="radioSceneVariant"
+            :is-dark="resolvedColorMode === 'dark'"
+            :active="playing"
+            :height="42"
+            frameless
+            class="deck-scene-bg"
+          />
           <div class="spectrum-bars">
             <span
               v-for="(peak, idx) in SPECTRUM_BARS"
@@ -963,20 +988,31 @@ const SPECTRUM_BARS = [42, 76, 58, 92, 66, 84, 52, 96, 70, 82, 48, 64]
 }
 
 .radio-deck-screen {
+  position: relative;
   display: flex;
   align-items: flex-end;
   justify-content: space-between;
   gap: 10px;
-  height: 32px;
-  padding: 5px 9px;
+  height: 42px;
+  overflow: hidden;
+  padding: 6px 8px;
   border-radius: 10px;
   background-color: var(--ui-well);
-  background-image: var(--pixel-dot-grid);
-  border: 1px solid var(--v2-line);
+  border: 1px solid var(--v2-line-soft);
   box-shadow: var(--pixel-lcd-well);
 }
 
+.deck-scene-bg {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  opacity: 0.9;
+  pointer-events: none;
+}
+
 .spectrum-bars {
+  position: relative;
+  z-index: 1;
   flex: 1;
   min-width: 0;
   height: 100%;
@@ -1020,12 +1056,18 @@ const SPECTRUM_BARS = [42, 76, 58, 92, 66, 84, 52, 96, 70, 82, 48, 64]
 }
 
 .deck-readout {
+  position: relative;
+  z-index: 1;
   display: flex;
   flex-direction: column;
   align-items: flex-end;
   justify-content: space-between;
   height: 100%;
   flex-shrink: 0;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--v2-surface) 76%, transparent);
+  border: 1px solid var(--v2-line-soft);
   font-variant-numeric: tabular-nums;
 }
 

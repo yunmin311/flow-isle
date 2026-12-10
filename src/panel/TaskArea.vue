@@ -12,6 +12,7 @@ import { useClipboardHistory } from '../composables/useClipboardHistory'
 import { useCounters } from '../composables/useCounters'
 import { useDailyStats } from '../composables/useDailyStats'
 import { useMemos, getCategoryColor } from '../composables/useMemos'
+import PixelSceneStrip from '../components/PixelSceneStrip.vue'
 import PixelTomatoRow from '../components/PixelTomatoRow.vue'
 import StatNumber from '../components/StatNumber.vue'
 import CompanionEmote, { type CompanionEmoteKind } from '../components/CompanionEmote.vue'
@@ -60,7 +61,7 @@ const {
   dismissNotification,
 } = useTimerBridge()
 
-const { settings } = useSettings()
+const { settings, resolvedColorMode } = useSettings()
 const { selectedCompanion, companionRecord, getCompanionStage, activeReaction } = useCompanion()
 const { playing: radioPlaying, currentStation, toggle: toggleRadio } = useRadio()
 const { records: notifRecords, unreadCount } = useNotifications()
@@ -455,6 +456,18 @@ function handleDoneTask(taskId: string, event?: MouseEvent) {
           <button v-if="activeTaskId && phase === 'break'" class="quiet-action" @click="skipBreak()">跳过</button>
           <button v-if="activeTaskId" class="quiet-action" @click="abandon()">停止</button>
         </template>
+      </div>
+
+      <div class="hero-voyage-strip" aria-hidden="true">
+        <PixelSceneStrip
+          variant="voyage"
+          :progress="progress"
+          :phase="activeTaskId ? (phase === 'break' ? 'break' : 'focus') : 'idle'"
+          :is-dark="resolvedColorMode === 'dark'"
+          :active="running"
+          :height="28"
+          frameless
+        />
       </div>
     </section>
 
@@ -1042,6 +1055,14 @@ function handleDoneTask(taskId: string, event?: MouseEvent) {
 .hero-actions {
   display: flex;
   gap: 7px;
+}
+
+.hero-voyage-strip {
+  margin: 10px -14px -12px;
+  height: 28px;
+  border-top: 1px solid var(--v2-line-soft);
+  border-radius: 0 0 14px 14px;
+  overflow: hidden;
 }
 
 .hero-actions button {
@@ -1871,6 +1892,10 @@ function handleDoneTask(taskId: string, event?: MouseEvent) {
 @media (max-width: 349px) {
   .focus-hero {
     padding: 12px 11px 10px;
+  }
+
+  .hero-voyage-strip {
+    margin: 8px -11px -10px;
   }
 
   .hero-time {

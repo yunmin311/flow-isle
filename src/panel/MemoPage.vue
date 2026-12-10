@@ -7,6 +7,8 @@ import MemoCategoryDropdown from './MemoCategoryDropdown.vue'
 import MemoCategoryTag from './MemoCategoryTag.vue'
 import BackButton from './BackButton.vue'
 import PixelIcon from '../components/PixelIcon.vue'
+import PixelSceneStrip from '../components/PixelSceneStrip.vue'
+import { useSettings } from '../composables/useSettings'
 import { triggerPixelBurstFromEvent, triggerPixelDissolveAtElement } from '../utils/pixelSpark'
 
 const props = defineProps<{ searchQuery?: string }>()
@@ -15,6 +17,7 @@ const emit = defineEmits<{
 }>()
 
 const { categories, currentCategoryId, filteredMemos, memoCount, addMemo, updateMemo, deleteMemo, togglePin, getDisplayTitle } = useMemos()
+const { resolvedColorMode } = useSettings()
 
 // View state
 const view = ref<'list' | 'edit'>('list')
@@ -299,7 +302,14 @@ function handleCloseCategoryDialog() {
             <circle cx="11" cy="11" r="7"/>
             <line x1="21" y1="21" x2="16.65" y2="16.65"/>
           </svg>
-          <div v-else class="empty-icon"></div>
+          <PixelSceneStrip
+            v-else
+            variant="clouds"
+            :is-dark="resolvedColorMode === 'dark'"
+            :active="false"
+            :height="44"
+            class="memo-empty-scene"
+          />
           <div class="empty-text">{{ searchQuery ? '没有匹配的备忘录' : '还没有备忘录' }}</div>
           <button v-if="!searchQuery" class="empty-action-btn" @click="handleNewMemo">
             <PixelIcon name="plus" :size="12" />
@@ -661,6 +671,12 @@ function handleCloseCategoryDialog() {
   font-size: 48px;
   margin-bottom: 12px;
   opacity: 0.6;
+}
+
+.memo-empty-scene {
+  width: 100%;
+  max-width: 276px;
+  margin-bottom: 12px;
 }
 
 .empty-text {

@@ -2,6 +2,8 @@
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import CompanionScene from '../components/CompanionScene.vue'
 import StatNumber from '../components/StatNumber.vue'
+import PixelSceneStrip from '../components/PixelSceneStrip.vue'
+import { useSettings } from '../composables/useSettings'
 import { triggerPixelBurstFromEvent } from '../utils/pixelSpark'
 import { useAchievements, type Achievement } from '../composables/useAchievements'
 import {
@@ -42,6 +44,7 @@ import {
 } from '../composables/useCompanion'
 
 const { availableFocusPoints, achievementStarlightBonus } = useCompanion()
+const { resolvedColorMode } = useSettings()
 const {
   achievements,
   unlockedCount: milestoneUnlockedCount,
@@ -226,6 +229,17 @@ const visibleAnimals = computed(() =>
 const activeId = computed(() => selectedCompanion.value.id)
 const record = computed(() => companionRecord(activeId.value))
 const stage = computed(() => getCompanionStage(record.value.minutes, record.value.collectedAt))
+
+const COURTYARD_STAGE_LEVELS: Record<string, number> = {
+  new: 0,
+  growing: 1,
+  familiar: 1,
+  album: 2,
+  close: 2,
+  bonded: 3,
+}
+
+const courtyardStageLevel = computed(() => COURTYARD_STAGE_LEVELS[stage.value.tier] ?? 1)
 const ready = computed(() => record.value.minutes >= ALBUM_MINUTES)
 const remaining = computed(() => Math.max(0, Math.ceil(ALBUM_MINUTES - record.value.minutes)))
 
@@ -864,6 +878,16 @@ async function collect(event?: MouseEvent) {
         </figure>
       </div>
     </details>
+
+    <PixelSceneStrip
+      variant="courtyard"
+      :stage-level="courtyardStageLevel"
+      :is-dark="resolvedColorMode === 'dark'"
+      :active="true"
+      :height="48"
+      caption="伙伴庭院随陪伴成长 · 从草坡到灯火小城"
+      class="companion-courtyard-strip"
+    />
   </div>
 </template>
 
@@ -874,6 +898,10 @@ async function collect(event?: MouseEvent) {
   gap: 20px;
   min-width: 0;
   color: var(--v2-ink);
+}
+
+.companion-courtyard-strip {
+  flex-shrink: 0;
 }
 
 h2, h3, p, figure {

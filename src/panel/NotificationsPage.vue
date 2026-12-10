@@ -20,6 +20,7 @@ import { useTasks } from '../composables/useTasks'
 import { emailInboxUrl, formatEmailSourceTag } from '../utils/emailLinks'
 import EmailReader from './EmailReader.vue'
 import StatNumber from '../components/StatNumber.vue'
+import PixelSceneStrip from '../components/PixelSceneStrip.vue'
 import { triggerPixelBurstFromEvent, triggerPixelDissolveAtElement } from '../utils/pixelSpark'
 
 const props = defineProps<{ focusRequest?: { recordId?: string; openSource?: boolean; destination?: 'timer'; focusMissed?: boolean } }>()
@@ -48,7 +49,7 @@ async function openMissedSocialApp(app: string) {
     missedSocialError.value = typeof reason === 'string' ? reason : `无法打开 ${app}，请从系统托盘打开`
   }
 }
-const { settings } = useSettings()
+const { settings, resolvedColorMode } = useSettings()
 const { tasks } = useTasks()
 
 // 系统通知与番茄钟/任务提醒分栏展示
@@ -624,7 +625,17 @@ onUnmounted(() => {
         </div>
         </template>
       </section>
-      <div v-if="!records.length && !lastFocusMissed" class="empty">还没有通知，完成番茄或收到系统通知后会记录在这里</div>
+      <div v-if="!records.length && !lastFocusMissed" class="empty">
+        <PixelSceneStrip
+          variant="calm-sea"
+          :is-dark="resolvedColorMode === 'dark'"
+          :active="false"
+          :height="44"
+          frameless
+          class="empty-scene-strip"
+        />
+        <p class="empty-copy">此刻风平浪静 · 完成番茄或收到系统通知后会记录在这里</p>
+      </div>
     </div>
     </div>
   </div>
@@ -1317,9 +1328,25 @@ onUnmounted(() => {
 
 .empty {
   flex: 1;
-  display: grid;
-  place-items: center;
-  font-size: 12.5px;
+  border-radius: 13px;
+  border: 1px solid var(--v2-line-soft);
+  background: var(--v2-surface);
+  box-shadow: inset 0 1px 0 var(--v2-specular);
+  overflow: hidden;
+  padding: 0;
+  text-align: center;
+}
+
+.empty-scene-strip {
+  height: 44px;
+  border-bottom: 1px solid var(--v2-line-soft);
+}
+
+.empty-copy {
+  margin: 0;
+  padding: 14px 14px 16px;
+  font-size: 11.5px;
   color: var(--v2-muted);
+  line-height: 1.5;
 }
 </style>
