@@ -11,7 +11,6 @@ import {
   PANEL_HEIGHT_MAX,
   type ColorMode,
   type IslandDisplayMode,
-  type MonoFontStyle,
   type PanelGlass,
   type UnreadBadgeMode,
 } from '../composables/useSettings'
@@ -324,15 +323,6 @@ const glassOptions: Array<{ id: PanelGlass; label: string; hint: string }> = [
   { id: 'acrylic', label: '静谧哑光', hint: '高不透明素瓷/矿石质感，零眩光，密集文字桌面最稳' },
 ]
 
-const monoFontOptions: Array<{ id: MonoFontStyle; label: string; hint: string }> = [
-  { id: 'jetbrains', label: '温润现代', hint: '与正文统一的克制等宽数字，零字体冲击感（默认）' },
-  { id: 'departure', label: '像素点阵', hint: '专注倒计时切换为锐利像素点阵数字，关键统计切换等宽像素节奏' },
-]
-
-const activeMonoFontHint = computed(
-  () => monoFontOptions.find(opt => opt.id === (settings.value.monoFont ?? 'jetbrains'))?.hint ?? '',
-)
-
 const unreadBadgeOptions: Array<{ id: UnreadBadgeMode; label: string; hint: string }> = [
   { id: 'off', label: '关闭', hint: '灵动岛与底栏不显示未读红点或数字，彻底告别催促焦虑' },
   { id: 'dot', label: '微点', hint: '仅显示安静的柔和微点，不展示未读数字' },
@@ -596,27 +586,6 @@ onUnmounted(() => {
           <input v-model="settings.glassRefraction" type="checkbox" />
           <span class="switch-track"></span>
         </label>
-      </div>
-
-      <div class="section-subtitle">数字与计时字体<HintTip :text="activeMonoFontHint" /></div>
-      <div
-        class="mode-toggle"
-        role="group"
-        aria-label="数字与计时字体"
-        :style="{ '--seg-count': monoFontOptions.length, '--seg-index': Math.max(0, monoFontOptions.findIndex(o => o.id === (settings.monoFont ?? 'jetbrains'))) }"
-      >
-        <span class="seg-pixel-thumb" aria-hidden="true" />
-        <button
-          v-for="opt in monoFontOptions"
-          :key="opt.id"
-          type="button"
-          class="mode-btn"
-          :class="{ active: (settings.monoFont ?? 'jetbrains') === opt.id }"
-          @click="settings.monoFont = opt.id"
-          :title="opt.hint"
-        >
-          {{ opt.label }}
-        </button>
       </div>
     </div>
 

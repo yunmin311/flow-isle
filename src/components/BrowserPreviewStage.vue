@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref, watch } from 'vue'
 import PanelApp from '../panel/PanelApp.vue'
-import { useSettings, presetThemes, type PanelGlass, type MonoFontStyle } from '../composables/useSettings'
+import { useSettings, presetThemes, type PanelGlass } from '../composables/useSettings'
 import { useDailyStats } from '../composables/useDailyStats'
 
 type WallpaperId = 'macos-stripes' | 'win11-bloom' | 'midnight-aurora' | 'gallery-mist'
@@ -28,11 +28,6 @@ const glassList: Array<{ id: PanelGlass; label: string }> = [
   { id: 'acrylic', label: '静谧哑光' },
 ]
 
-const monoList: Array<{ id: MonoFontStyle; label: string }> = [
-  { id: 'jetbrains', label: '温润现代' },
-  { id: 'departure', label: '像素点阵' },
-]
-
 function seedPreviewStats() {
   if (dailyStats.value.length > 0) return
   const today = new Date()
@@ -52,7 +47,7 @@ function seedPreviewStats() {
         focusMinutes: mins,
         tasksCompleted: Math.max(1, Math.floor(pomos * 0.7)),
         completedTitles: i === 0
-          ? ['梳理液态玻璃视觉层级', '优化 24px 像素图标格网', '测试 2.5D 体素热力图']
+          ? ['梳理液态玻璃视觉层级', '打磨专注数据与体素热力图', '测试昼夜像素风景带']
           : ['核心任务专注推进', '整理工作流与笔记'],
       })
     }
@@ -330,21 +325,6 @@ onUnmounted(() => {
             <span>WebGL2 边缘折射与色散</span>
             <input v-model="settings.glassRefraction" type="checkbox" />
           </label>
-        </div>
-
-        <div class="ctrl-group">
-          <label>数字与计时器字体</label>
-          <div class="ctrl-pills">
-            <button
-              v-for="m in monoList"
-              :key="m.id"
-              type="button"
-              :class="{ active: (settings.monoFont ?? 'jetbrains') === m.id }"
-              @click="settings.monoFont = m.id"
-            >
-              {{ m.label }}
-            </button>
-          </div>
         </div>
 
         <div class="ctrl-group">

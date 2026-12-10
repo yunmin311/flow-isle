@@ -25,9 +25,6 @@ export type IslandDisplayMode = 'resident' | 'dock' | 'hidden'
 /** 纯 CSS 面板材质：液态琉璃、微雾凝霜、静谧哑光。 */
 export type PanelGlass = 'bright' | 'frost' | 'acrylic'
 
-/** 数字/计时器等宽字体：现代精密 JetBrains Mono / 现代像素 Departure Mono */
-export type MonoFontStyle = 'jetbrains' | 'departure'
-
 /** 未读消息徽标显示模式：关闭（零焦虑）/ 柔和微点（无数字）/ 显示未读数 */
 export type UnreadBadgeMode = 'off' | 'dot' | 'count'
 
@@ -82,7 +79,6 @@ export interface Settings {
   islandDisplayMode: IslandDisplayMode  // 灵动岛显示方式：常驻 / 边缘停靠 / 完全隐藏
   panelGlass: PanelGlass      // 面板玻璃质感
   glassRefraction: boolean    // Windows 桌面背板采样 + WebGL2 真实边缘折射
-  monoFont: MonoFontStyle     // 数字/计时器等宽字体（jetbrains / departure）
   unreadBadgeMode: UnreadBadgeMode // 未读消息红点模式：off / dot / count
   hideInFullscreen: boolean  // 全屏游戏/视频时自动隐匿灵动岛
   enabledModules: EnabledModules // 按需裁剪可选模块
@@ -210,7 +206,6 @@ const DEFAULT_SETTINGS: Settings = {
   islandDisplayMode: 'dock',
   panelGlass: 'frost',
   glassRefraction: true,
-  monoFont: 'jetbrains',
   unreadBadgeMode: 'off',
   hideInFullscreen: true,
   enabledModules: { ...DEFAULT_ENABLED_MODULES },
@@ -255,11 +250,6 @@ function normalizeColorMode(mode: unknown): ColorMode {
 function normalizePanelGlass(mode: unknown): PanelGlass {
   if (mode === 'bright' || mode === 'frost' || mode === 'acrylic') return mode
   return 'frost'
-}
-
-function normalizeMonoFont(mode: unknown): MonoFontStyle {
-  if (mode === 'jetbrains' || mode === 'departure') return mode
-  return 'jetbrains'
 }
 
 function normalizeUnreadBadgeMode(mode: unknown): UnreadBadgeMode {
@@ -409,11 +399,9 @@ function applyThemeToDOM() {
   const resolvedColorMode = resolveColorMode(settings.value.colorMode)
   resolvedColorModeRef.value = resolvedColorMode
   const glass = normalizePanelGlass(settings.value.panelGlass)
-  const monoFont = normalizeMonoFont(settings.value.monoFont)
   root.dataset.colorMode = resolvedColorMode
   root.dataset.themeId = theme.id
   root.dataset.panelGlass = glass
-  root.dataset.monoFont = monoFont
   root.dataset.glassRefraction = settings.value.glassRefraction !== false ? 'on' : 'off'
   root.style.setProperty('--island-scale', String(settings.value.islandScale))
 
@@ -469,7 +457,6 @@ async function load() {
       colorMode: normalizeColorMode(parsed.colorMode),
       panelGlass: normalizePanelGlass(parsed.panelGlass),
       glassRefraction: parsed.glassRefraction !== false,
-      monoFont: normalizeMonoFont(parsed.monoFont),
       unreadBadgeMode: normalizeUnreadBadgeMode(parsed.unreadBadgeMode),
       hideInFullscreen: parsed.hideInFullscreen !== false,
       enabledModules: normalizeEnabledModules(parsed.enabledModules),
@@ -540,7 +527,6 @@ function applyExternalSettings(newSettings: Settings) {
     colorMode: normalizeColorMode(newSettings.colorMode),
     panelGlass: normalizePanelGlass(newSettings.panelGlass),
     glassRefraction: newSettings.glassRefraction !== false,
-    monoFont: normalizeMonoFont(newSettings.monoFont),
     unreadBadgeMode: normalizeUnreadBadgeMode(newSettings.unreadBadgeMode),
     hideInFullscreen: newSettings.hideInFullscreen !== false,
     enabledModules: normalizeEnabledModules(newSettings.enabledModules),

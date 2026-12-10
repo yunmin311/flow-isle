@@ -23,7 +23,6 @@ import { installGlobalPixelSpark } from '../utils/pixelSpark'
 import TaskArea from './TaskArea.vue'
 import PanelTitleBar from './PanelTitleBar.vue'
 import LiquidGlassBackdrop from '../components/LiquidGlassBackdrop.vue'
-import PixelIcon, { type PixelIconName } from '../components/PixelIcon.vue'
 
 type PanelViewKey = 'tasks' | 'todo' | 'taskDetail' | 'settings' | 'memos' | 'stats' | 'radio' | 'notifications' | 'clipboard'
 type AsyncPanelViewKey = Exclude<PanelViewKey, 'tasks'>
@@ -412,7 +411,6 @@ const navItems: ReadonlyArray<{
   label: string
   title: string
   isBrand: boolean
-  pixelIcon: PixelIconName
   icon: NavIconSpec
 }> = [
   {
@@ -420,7 +418,6 @@ const navItems: ReadonlyArray<{
     label: '首页',
     title: 'FlowIsle',
     isBrand: true,
-    pixelIcon: 'home',
     icon: {
       fill: 'M4.75 9.25L10 4.25l5.25 5v6.75h-3.5v-4.25h-3.5V16h-3.5z',
       paths: [
@@ -435,7 +432,6 @@ const navItems: ReadonlyArray<{
     label: '清单',
     title: '清单与备忘',
     isBrand: false,
-    pixelIcon: 'checklist',
     icon: {
       fill: 'M5.75 3.25h8.5a2.5 2.5 0 0 1 2.5 2.5v8.5a2.5 2.5 0 0 1-2.5 2.5h-8.5a2.5 2.5 0 0 1-2.5-2.5v-8.5a2.5 2.5 0 0 1 2.5-2.5z',
       paths: ['M6.75 10.25L9 12.5L13.75 7.5'],
@@ -447,7 +443,6 @@ const navItems: ReadonlyArray<{
     label: '消息',
     title: '消息中心',
     isBrand: false,
-    pixelIcon: 'bell',
     icon: {
       fill: 'M10 3.75a4.25 4.25 0 0 0-4.25 4.25v3.25L4.25 13.75h11.5l-1.5-2.5V8A4.25 4.25 0 0 0 10 3.75z',
       paths: [
@@ -462,7 +457,6 @@ const navItems: ReadonlyArray<{
     label: '足迹',
     title: '足迹与伙伴',
     isBrand: false,
-    pixelIcon: 'chart',
     icon: {
       fill: 'M4.25 10.5h2.5v5.75h-2.5zM8.75 4.75h2.5v11.5h-2.5zM13.25 7.75h2.5v8.5h-2.5z',
       paths: ['M2.75 16.5H17.25'],
@@ -941,11 +935,23 @@ async function closeWindow() {
             @click="navigateNav(item.key)"
           >
             <span class="nav-icon" aria-hidden="true">
-              <PixelIcon
-                :name="item.pixelIcon"
-                :size="16"
-                :filled="!isUtilityView && activeNavKey === item.key"
-              />
+              <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">
+                <path v-if="item.icon.fill" :d="item.icon.fill" fill="currentColor" fill-opacity="0.13" stroke="none" />
+                <rect
+                  v-for="(r, ri) in item.icon.rects"
+                  :key="`${item.key}-rect-${ri}`"
+                  :x="r.x"
+                  :y="r.y"
+                  :width="r.w"
+                  :height="r.h"
+                  :rx="r.rx ?? 0"
+                />
+                <path
+                  v-for="(path, pathIndex) in item.icon.paths"
+                  :key="`${item.key}-icon-${pathIndex}`"
+                  :d="path"
+                />
+              </svg>
               <span
                 v-if="item.key === 'notifications' && unreadCount > 0 && (settings.unreadBadgeMode ?? 'off') === 'count'"
                 class="nav-badge"
@@ -1537,8 +1543,8 @@ async function closeWindow() {
 
 .nav-icon {
   position: relative;
-  width: 16px;
-  height: 16px;
+  width: 14px;
+  height: 14px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1575,8 +1581,8 @@ async function closeWindow() {
 }
 
 .nav-icon svg {
-  width: 16px;
-  height: 16px;
+  width: 14px;
+  height: 14px;
   display: block;
 }
 

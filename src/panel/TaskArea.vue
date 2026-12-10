@@ -12,8 +12,6 @@ import { useClipboardHistory } from '../composables/useClipboardHistory'
 import { useCounters } from '../composables/useCounters'
 import { useDailyStats } from '../composables/useDailyStats'
 import { useMemos, getCategoryColor } from '../composables/useMemos'
-import PixelIcon from '../components/PixelIcon.vue'
-import PixelTime from '../components/PixelTime.vue'
 import PixelTomatoRow from '../components/PixelTomatoRow.vue'
 import StatNumber from '../components/StatNumber.vue'
 import CompanionEmote, { type CompanionEmoteKind } from '../components/CompanionEmote.vue'
@@ -392,13 +390,8 @@ function handleDoneTask(taskId: string, event?: MouseEvent) {
 
       <h1>{{ heroTitle }}</h1>
 
-      <div class="hero-clock" :class="{ 'is-pixel-font': (settings.monoFont ?? 'jetbrains') === 'departure' }">
-        <PixelTime
-          v-if="(settings.monoFont ?? 'jetbrains') === 'departure'"
-          :value="displayTime"
-          class="hero-pixel-time"
-        />
-        <span v-else class="hero-time mono-num" :aria-label="`剩余 ${displayTime}`">{{ displayTime }}</span>
+      <div class="hero-clock">
+        <span class="hero-time mono-num" :aria-label="`剩余 ${displayTime}`">{{ displayTime }}</span>
       </div>
 
       <div class="hero-tomatoes">
@@ -450,8 +443,13 @@ function handleDoneTask(taskId: string, event?: MouseEvent) {
         </template>
         <template v-else>
           <button class="primary-action" @click="handleHeroAction($event)">
-            <PixelIcon v-if="activeTaskId && running" name="pause" :size="14" />
-            <PixelIcon v-else name="play" :size="14" />
+            <svg v-if="activeTaskId && running" class="btn-icon" width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <rect x="6" y="4.5" width="4" height="15" rx="1" />
+              <rect x="14" y="4.5" width="4" height="15" rx="1" />
+            </svg>
+            <svg v-else class="btn-icon" width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <path d="M7.5 5.2v13.6a1 1 0 0 0 1.52.85l10.8-6.8a1 1 0 0 0 0-1.7L9.02 4.35a1 1 0 0 0-1.52.85Z" />
+            </svg>
             <span>{{ activeTaskId ? (running ? '暂停' : '继续') : '开始专注' }}</span>
           </button>
           <button v-if="activeTaskId && phase === 'break'" class="quiet-action" @click="skipBreak()">跳过</button>
@@ -465,7 +463,10 @@ function handleDoneTask(taskId: string, event?: MouseEvent) {
       <button type="button" class="bento-tile bento-inbox" :class="{ 'has-unread': unreadCount > 0 }" @click="emit('openNotifications')">
         <div class="bento-tile-head">
           <span class="bento-kicker">
-            <PixelIcon name="bell" :size="14" :filled="unreadCount > 0" />
+            <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="square" aria-hidden="true">
+              <path d="M8 2.25a3.75 3.75 0 0 0-3.75 3.75v3.25L2.75 11.25h10.5l-1.5-2V6A3.75 3.75 0 0 0 8 2.25z" />
+              <path d="M6.5 13.5h3" />
+            </svg>
             <span>消息中枢</span>
           </span>
           <span v-if="unreadCount > 0" class="bento-pill accent">{{ unreadCount > 99 ? '99+' : unreadCount }} 未读</span>
@@ -948,34 +949,24 @@ function handleDoneTask(taskId: string, event?: MouseEvent) {
 .hero-clock {
   display: flex;
   justify-content: center;
-  align-items: center;
-  min-height: 44px;
+  align-items: baseline;
   margin-bottom: 6px;
   color: var(--v2-ink);
 }
 
 .hero-time {
   font-size: 36px;
-  font-weight: 540;
+  font-weight: 620;
   line-height: 1.06;
   letter-spacing: -0.025em;
   color: var(--v2-ink);
 }
 
-.hero-pixel-time {
-  display: block;
-  height: 36px;
-  width: auto;
-  color: var(--v2-ink);
-}
-
-.focus-hero.is-running .hero-time,
-.focus-hero.is-running .hero-pixel-time {
+.focus-hero.is-running .hero-time {
   color: var(--v2-accent);
 }
 
-.focus-hero.is-break .hero-time,
-.focus-hero.is-break .hero-pixel-time {
+.focus-hero.is-break .hero-time {
   color: var(--v2-break);
 }
 

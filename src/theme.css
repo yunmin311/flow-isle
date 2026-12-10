@@ -29,10 +29,7 @@
   --v2-danger: #b5524b;
   /* 三轨字体系统：西文 Inter + 现代中文 MiSans/HarmonyOS/苹方/思源黑体（绝不优先落回微软雅黑）+ 精密等宽数字 */
   --font-ui: 'Inter', 'MiSans', 'HarmonyOS Sans SC', -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Noto Sans SC', 'Hiragino Sans GB', 'Segoe UI', 'Microsoft YaHei UI', sans-serif;
-  /* 现代模式数字与 UI 浑然一体（零字体割裂冲击感），像素模式切至像素点阵/等宽 */
-  --font-mono-jetbrains: 'Inter', 'MiSans', 'HarmonyOS Sans SC', -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Noto Sans SC', sans-serif;
-  --font-mono-departure: 'Departure Mono', 'JetBrains Mono', 'Fira Code', 'Cascadia Mono', ui-monospace, Consolas, monospace;
-  --font-mono: var(--font-mono-jetbrains);
+  --font-mono: 'JetBrains Mono', 'Fira Code', 'SF Mono', 'Cascadia Mono', ui-monospace, Consolas, monospace;
   --font-editorial: 'Inter', 'MiSans', 'PingFang SC', 'Noto Sans SC', sans-serif;
 
   /* 规范字阶与现代动效基线（借鉴 obsidian-still & crisp-pulse） */
@@ -52,10 +49,6 @@
   /* 4×4 Bayer 点阵抖动进度肌理（纯 SVG 4px 网格，替代禁用棋盘格渐变，致敬 Crisp Pulse 抖动条） */
   --bayer-dither-overlay: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='4' height='4' shape-rendering='crispEdges'%3E%3Crect x='0' y='0' width='1' height='1' fill='%23ffffff' fill-opacity='0.28'/%3E%3Crect x='2' y='2' width='1' height='1' fill='%23ffffff' fill-opacity='0.24'/%3E%3Crect x='1' y='3' width='1' height='1' fill='%23000000' fill-opacity='0.14'/%3E%3Crect x='3' y='1' width='1' height='1' fill='%23000000' fill-opacity='0.14'/%3E%3C/svg%3E");
   color-scheme: light;
-}
-
-:root[data-mono-font="departure"] {
-  --font-mono: var(--font-mono-departure);
 }
 
 /* ① 静墨雾灰 Studio Slate · 浅色 */

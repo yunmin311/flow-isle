@@ -1008,7 +1008,7 @@ function formatUpdateTime(timestamp: number): string {
 .editor-title-area {
   display: flex;
   align-items: center;
-  padding: 8px 16px 4px;
+  padding: 10px 12px 4px;
   flex-shrink: 0;
 }
 
@@ -1034,8 +1034,9 @@ function formatUpdateTime(timestamp: number): string {
   display: flex;
   align-items: center;
   gap: 4px;
-  padding: 8px 16px;
-  border-bottom: 1px solid var(--v2-line);;
+  margin: 0 12px;
+  padding: 6px 0 8px;
+  border-bottom: 1px solid var(--v2-line);
   flex-shrink: 0;
 }
 
@@ -1105,7 +1106,7 @@ function formatUpdateTime(timestamp: number): string {
   height: 22px;
   border-radius: 4px;
   background: var(--ui-well);
-  border: 1px solid var(--v2-line);;
+  border: 1px solid var(--v2-line);
   cursor: pointer;
   display: flex;
   align-items: center;
@@ -1240,7 +1241,7 @@ function formatUpdateTime(timestamp: number): string {
   width: 16px;
   height: 16px;
   border-radius: 4px;
-  border: 2px solid var(--v2-line);;
+  border: 2px solid var(--v2-line);
   background: transparent;
   cursor: pointer;
   appearance: none;
