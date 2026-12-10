@@ -9,8 +9,6 @@ import { useTasks } from '../composables/useTasks'
 import { useMemos } from '../composables/useMemos'
 import BackButton from './BackButton.vue'
 import ScreenshotShelf from './ScreenshotShelf.vue'
-import PixelSceneStrip from '../components/PixelSceneStrip.vue'
-import { useSettings } from '../composables/useSettings'
 import { triggerPixelBurstFromEvent, triggerPixelDissolveAtElement } from '../utils/pixelSpark'
 
 const props = defineProps<{
@@ -52,7 +50,6 @@ const {
 } = useFileShelf()
 const { addTask } = useTasks()
 const { addMemo, updateMemo } = useMemos()
-const { resolvedColorMode } = useSettings()
 
 const activeTab = ref<'text' | 'images' | 'files'>(props.initialTab ?? 'text')
 watch(() => props.initialTab, (tab) => {
@@ -347,13 +344,6 @@ async function handleClearUnpinned() {
       <p v-if="error" class="clip-error" role="alert">{{ error }}</p>
 
       <div v-if="filteredRecords.length === 0" class="clip-empty">
-        <PixelSceneStrip
-          variant="sandbar"
-          :is-dark="resolvedColorMode === 'dark'"
-          :active="false"
-          :height="40"
-          class="clip-empty-scene"
-        />
         <p class="clip-empty-title">
           {{ (searchQuery ?? '').trim() ? '没有匹配的剪贴板记录' : enabled ? '复制任意文本、链接或代码后会自动出现在这里' : '已暂停记录剪贴板文本' }}
         </p>
@@ -447,13 +437,6 @@ async function handleClearUnpinned() {
       <p v-if="fileError" class="clip-error" role="alert">{{ fileError }}</p>
 
       <div v-if="filteredFiles.length === 0" class="clip-empty">
-        <PixelSceneStrip
-          variant="sandbar"
-          :is-dark="resolvedColorMode === 'dark'"
-          :active="false"
-          :height="40"
-          class="clip-empty-scene"
-        />
         <p class="clip-empty-title">
           {{ (searchQuery ?? '').trim() ? '没有匹配的暂存文件' : '还没有暂存文件' }}
         </p>
@@ -878,23 +861,16 @@ async function handleClearUnpinned() {
 }
 
 .clip-empty {
-  padding: 0;
+  padding: 20px 14px;
   text-align: center;
   border-radius: 13px;
   border: 1px solid var(--v2-line-soft);
   background: var(--v2-surface);
   box-shadow: inset 0 1px 0 var(--v2-specular);
-  overflow: hidden;
-}
-
-.clip-empty-scene {
-  width: 100%;
-  margin-bottom: 10px;
 }
 
 .clip-empty-title {
   margin: 0 0 6px;
-  padding: 0 14px;
   font-size: 12px;
   font-weight: 500;
   color: var(--v2-secondary);
@@ -902,7 +878,6 @@ async function handleClearUnpinned() {
 
 .clip-empty-sub {
   margin: 0;
-  padding: 0 14px 18px;
   font-size: 10.5px;
   color: var(--v2-muted);
 }

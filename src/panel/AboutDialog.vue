@@ -3,13 +3,10 @@ import { computed, onMounted, onBeforeUnmount, ref } from 'vue'
 import { open } from '@tauri-apps/plugin-shell'
 import { getName, getVersion } from '@tauri-apps/api/app'
 import appIcon from '../../src-tauri/icons/128x128.png'
-import PixelSceneStrip from '../components/PixelSceneStrip.vue'
-import { useSettings } from '../composables/useSettings'
 import { triggerPixelBurstFromEvent } from '../utils/pixelSpark'
 
 const emit = defineEmits<{ close: [] }>()
 
-const { resolvedColorMode } = useSettings()
 const appName = ref('FlowIsle')
 const appVersion = ref('3.1.0')
 const activeTab = ref<'changelog' | 'licenses'>('changelog')
@@ -177,18 +174,6 @@ function onBackdropClick(event: MouseEvent) {
           </p>
         </div>
       </header>
-
-      <div class="about-voyage-banner">
-        <PixelSceneStrip
-          variant="voyage"
-          :progress="0.62"
-          phase="focus"
-          :is-dark="resolvedColorMode === 'dark'"
-          :active="true"
-          :height="40"
-          caption="FlowIsle · 桌面液态玻璃微缩生态"
-        />
-      </div>
 
       <Transition name="egg-pop">
         <div v-if="easterEggUnlocked" class="easter-egg-banner" role="status">
@@ -445,11 +430,6 @@ function onBackdropClick(event: MouseEvent) {
 
 .inline-link:hover {
   color: var(--v2-accent);
-}
-
-.about-voyage-banner {
-  margin: 8px 0 10px;
-  flex-shrink: 0;
 }
 
 .easter-egg-banner {

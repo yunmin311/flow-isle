@@ -271,6 +271,9 @@ function viewerClosed() {
 
 const collectedStatus = ref<HTMLElement | null>(null)
 const displayName = computed(() => companionDisplayName(selectedCompanion.value))
+const courtyardCaption = computed(() =>
+  `${displayName.value}的庭院 · 已陪伴 ${record.value.minutes} 分钟 · ${stage.value.label}`,
+)
 
 // 小动物自定义命名
 const editingName = ref(false)
@@ -885,7 +888,7 @@ async function collect(event?: MouseEvent) {
       :is-dark="resolvedColorMode === 'dark'"
       :active="true"
       :height="48"
-      caption="伙伴庭院随陪伴成长 · 从草坡到灯火小城"
+      :caption="courtyardCaption"
       class="companion-courtyard-strip"
     />
   </div>

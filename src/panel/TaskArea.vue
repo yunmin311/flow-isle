@@ -83,6 +83,14 @@ function startQuick() {
 
 const progressPercent = computed(() => `${Math.max(0, Math.min(1, progress.value)) * 100}%`)
 
+const heroVoyageLabel = computed(() => {
+  if (!activeTaskId.value) return '点击小船立即起航专注'
+
+  const segment = phase.value === 'break' ? '休息航段' : '本轮专注已航行'
+  const percent = Math.round(progress.value * 100)
+  return `${segment} ${percent}% · 点击${running.value ? '暂停' : '继续'}`
+})
+
 const heroEyebrow = computed(() => {
   if (pendingNotification.value === 'focus-done') return '专注结束'
   if (pendingNotification.value === 'break-done') return '休息结束'
@@ -458,7 +466,13 @@ function handleDoneTask(taskId: string, event?: MouseEvent) {
         </template>
       </div>
 
-      <div class="hero-voyage-strip" aria-hidden="true">
+      <button
+        type="button"
+        class="hero-voyage-strip"
+        :title="heroVoyageLabel"
+        :aria-label="heroVoyageLabel"
+        @click="handleHeroAction($event)"
+      >
         <PixelSceneStrip
           variant="voyage"
           :progress="progress"
@@ -468,7 +482,7 @@ function handleDoneTask(taskId: string, event?: MouseEvent) {
           :height="28"
           frameless
         />
-      </div>
+      </button>
     </section>
 
     <!-- Bento 2: 2-Column Live Telemetry (Messages + Radio) -->
@@ -1058,11 +1072,22 @@ function handleDoneTask(taskId: string, event?: MouseEvent) {
 }
 
 .hero-voyage-strip {
+  display: block;
+  width: calc(100% + 28px);
   margin: 10px -14px -12px;
   height: 28px;
+  padding: 0;
+  border: 0;
   border-top: 1px solid var(--v2-line-soft);
   border-radius: 0 0 14px 14px;
+  background: transparent;
   overflow: hidden;
+  cursor: pointer;
+  transition: filter 160ms ease;
+}
+
+.hero-voyage-strip:hover {
+  filter: brightness(1.04);
 }
 
 .hero-actions button {
@@ -1895,6 +1920,7 @@ function handleDoneTask(taskId: string, event?: MouseEvent) {
   }
 
   .hero-voyage-strip {
+    width: calc(100% + 22px);
     margin: 8px -11px -10px;
   }
 
