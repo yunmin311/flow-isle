@@ -1,4 +1,5 @@
 @import 'tailwindcss';
+@import './fonts.css';
 @import './theme.css';
 
 @layer base {
@@ -24,6 +25,11 @@ body,
   background-color: transparent !important;
   color: var(--v2-ink);
   font-family: var(--font-ui);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+  text-autospace: normal;
+  text-spacing-trim: trim-start;
   overflow: hidden;
   user-select: none;
   -webkit-user-select: none;
@@ -58,8 +64,26 @@ input,
 textarea,
 select {
   font-family: inherit;
-  -webkit-font-smoothing: auto;
+  -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
+}
+
+input,
+textarea,
+code,
+pre,
+.mono-num {
+  text-autospace: no-autospace;
+  text-spacing-trim: space-all;
+}
+
+.mono-num {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+h1, h2, h3, .section-title, .card-title {
+  text-wrap: balance;
 }
 
 button:focus-visible,
@@ -70,11 +94,18 @@ textarea:focus-visible,
   outline-offset: 2px;
 }
 
-/* 页内浮层通用卡片：内容层不再叠 backdrop-filter，材质只留在外壳 */
+/* 页内浮层通用卡片：借鉴 crisp-tempo 低透明压底 + 顶部 1px 亮边，绝不叠第二层 backdrop-filter */
 .glass-panel {
-  background: var(--v2-surface);
+  background: var(--glass-card-bg, var(--v2-surface));
   border: 1px solid var(--v2-line);
-  box-shadow: none;
+  box-shadow: var(--glass-card-shadow, none);
+}
+
+/* Bayer 4×4 点阵抖动进度条填充基类（可在专注条/统计占比条复用） */
+.bayer-progress-fill {
+  background-image: var(--bayer-dither-overlay);
+  background-size: 4px 4px;
+  image-rendering: pixelated;
 }
 
 /* slide-right transition for TaskDetail */
@@ -169,27 +200,26 @@ textarea:focus-visible,
   color: var(--v2-on-accent);
 }
 
-/* ===== 底栏：4 格紧凑轻底栏，不覆盖正文 ===== */
+/* ===== 底栏：悬浮通透玻璃胶囊导航（Floating Glass Pill Nav + 24px 像素图标） ===== */
 #app .panel-root .panel-nav {
-  flex: 0 0 40px;
-  height: 40px;
-  margin: 0;
-  padding: 4px 10px 5px;
+  flex: 0 0 auto;
+  height: auto;
+  margin: 4px 10px 9px;
+  padding: 3px;
   gap: 0;
-  background: transparent;
-  border: 0;
-  border-top: 1px solid var(--v2-line-soft);
-  border-radius: 0;
-  box-shadow: none;
+  background: var(--glass-nav-bg, var(--v2-surface));
+  border: 1px solid var(--glass-nav-border, var(--v2-line));
+  border-radius: 15px;
+  box-shadow: var(--glass-nav-shadow, var(--floating-pill-shadow));
 }
 
 #app .panel-root .nav-btn {
   min-width: 0;
   flex-direction: row;
   gap: 5px;
-  min-height: 28px;
-  padding: 3px 4px;
-  border-radius: 7px;
+  min-height: 30px;
+  padding: 4px 4px;
+  border-radius: 11px;
   color: var(--v2-secondary);
   font-size: 11.5px;
   font-weight: 500;
@@ -206,8 +236,8 @@ textarea:focus-visible,
 }
 
 #app .panel-root .nav-icon {
-  width: 13.5px;
-  height: 13.5px;
+  width: 16px;
+  height: 16px;
 }
 
 #app .panel-root .nav-label {
@@ -217,11 +247,12 @@ textarea:focus-visible,
 
 @media (max-width: 389px) {
   #app .panel-root .panel-nav {
-    flex: 0 0 38px;
-    height: 38px;
-    margin: 0;
-    padding: 3px 8px;
-    gap: 3px;
+    flex: 0 0 auto;
+    height: auto;
+    margin: 3px 8px 7px;
+    padding: 3px;
+    border-radius: 13px;
+    gap: 2px;
   }
 
   #app .panel-root .nav-btn {

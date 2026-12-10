@@ -108,7 +108,7 @@ const displayIcon = computed(() => props.icon ?? fallbackIcon)
     </div>
 
     <div v-if="showSearch" class="titlebar-search">
-      <PixelIcon name="search" :size="12" class="search-icon" />
+      <PixelIcon name="search" :size="14" class="search-icon" />
       <input
         :value="searchQuery"
         type="text"
@@ -141,12 +141,7 @@ const displayIcon = computed(() => props.icon ?? fallbackIcon)
         title="剪贴板暂存（文本 · 截图 · 文件）"
         @click="emit('openClipboard')"
       >
-        <svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <rect x="4.5" y="4.25" width="11" height="12.75" rx="1.75" fill="currentColor" fill-opacity="0.1" stroke="none" />
-          <rect x="7.25" y="2.5" width="5.5" height="2.75" rx="0.9" />
-          <path d="M7.25 4H5.5a1.5 1.5 0 0 0-1.5 1.5v10a1.5 1.5 0 0 0 1.5 1.5h9a1.5 1.5 0 0 0 1.5-1.5v-10A1.5 1.5 0 0 0 14.5 4h-1.75" />
-          <path d="M7.25 9.25h5.5M7.25 12.5h3.75" />
-        </svg>
+        <PixelIcon name="clipboard" :size="16" :filled="clipboardActive" />
       </button>
 
       <button
@@ -158,11 +153,7 @@ const displayIcon = computed(() => props.icon ?? fallbackIcon)
         :title="radioPlaying ? `专注电台 · 播放中：${currentStation?.name ?? '专注电台'}` : '专注电台'"
         @click="emit('openRadio')"
       >
-        <svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="M7.75 14V5.25L15.75 3.75v8.5" />
-          <circle cx="5.75" cy="14" r="2" fill="currentColor" fill-opacity="0.16" />
-          <circle cx="13.75" cy="12.25" r="2" fill="currentColor" fill-opacity="0.16" />
-        </svg>
+        <PixelIcon name="music" :size="16" :filled="radioActive || radioPlaying" />
         <span v-if="radioPlaying" class="util-live-dot" aria-hidden="true" />
       </button>
 
@@ -174,10 +165,7 @@ const displayIcon = computed(() => props.icon ?? fallbackIcon)
         title="设置"
         @click="emit('openSettings')"
       >
-        <svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <circle cx="10" cy="10" r="3" fill="currentColor" fill-opacity="0.12" />
-          <path d="M10 2.75v2M10 15.25v2M2.75 10h2M15.25 10h2M4.88 4.88l1.4 1.4M13.72 13.72l1.4 1.4M15.12 4.88l-1.4 1.4M6.28 13.72l-1.4 1.4" />
-        </svg>
+        <PixelIcon name="gear" :size="16" :filled="settingsActive" />
       </button>
 
       <button

@@ -6,8 +6,12 @@ import { useTasks, todayString, isRepeatActiveOn } from '../composables/useTasks
 import { useCompanion } from '../composables/useCompanion'
 import { useCounters } from '../composables/useCounters'
 import { useSettings } from '../composables/useSettings'
+import { useTimerBridge } from '../composables/useTimerBridge'
 import CompanionPanel from './CompanionPanel.vue'
 import StatNumber from '../components/StatNumber.vue'
+import IsometricHeatmap from '../components/IsometricHeatmap.vue'
+import PixelHorizonBanner from '../components/PixelHorizonBanner.vue'
+import PixelIcon from '../components/PixelIcon.vue'
 import { triggerPixelBurstFromEvent, triggerPixelDissolveAtElement } from '../utils/pixelSpark'
 
 type TimeRange = 'today' | 'week' | 'month' | 'all'
@@ -44,7 +48,7 @@ const {
 } = useCounters()
 
 const timeRange = ref<TimeRange>('today')
-const chartMode = ref<'trend' | 'heatmap'>('trend')
+const chartMode = ref<'trend' | 'heatmap' | 'isometric'>('trend')
 const currentMonth = ref(new Date())
 const heatExpanded = ref(false)
 const selectedDate = ref<string | null>(getDateString())
@@ -84,7 +88,8 @@ watch(todayString, (next, prev) => {
   if (selectedDate.value === prev) selectedDate.value = next
 })
 
-const { settings } = useSettings()
+const { settings, resolvedColorMode } = useSettings()
+const { progress: timerProgress, running: timerRunning } = useTimerBridge()
 
 const sectionOptions: { id: SectionId; label: string }[] = [
   { id: 'stats', label: '专注数据' },
@@ -307,6 +312,32 @@ function steppedBarHeight(pomodoros: number): string {
   const raw = (pomodoros / maxPomodoros.value) * 76
   const quantized = Math.max(8, Math.round(raw / 4) * 4)
   return `${quantized}px`
+}
+
+// 2.5D Isometric Voxel Heatmap data (recent 84 days)
+const isoHeatmapData = computed(() =>
+  dailyStats.value.map(s => ({
+    date: s.date,
+    minutes: s.focusMinutes,
+    pomodoros: s.pomodoros,
+  })),
+)
+
+// Pixel Horizon Banner mountain ridge data (recent 30 days, oldest -> newest)
+const horizonMinutes = computed(() => {
+  const now = new Date()
+  const arr: number[] = []
+  for (let i = 29; i >= 0; i--) {
+    const d = new Date(now)
+    d.setDate(d.getDate() - i)
+    const key = getDateString(d)
+    arr.push(allStatsMap.value.get(key)?.focusMinutes ?? 0)
+  }
+  return arr
+})
+
+function handleSelectIsoDate(date: string) {
+  selectedDate.value = selectedDate.value === date ? null : date
 }
 </script>
 
@@ -536,6 +567,17 @@ function steppedBarHeight(pomodoros: number): string {
               >
                 热力日历
               </button>
+              <button
+                type="button"
+                role="tab"
+                class="rhythm-tab"
+                :class="{ active: chartMode === 'isometric' }"
+                :aria-selected="chartMode === 'isometric'"
+                @click="chartMode = 'isometric'"
+              >
+                <PixelIcon name="cube" :size="14" />
+                <span>2.5D 体素</span>
+              </button>
             </div>
 
             <div v-if="chartMode === 'heatmap'" class="heat-tools">
@@ -551,6 +593,7 @@ function steppedBarHeight(pomodoros: number): string {
                 </svg>
               </button>
             </div>
+            <span v-else-if="chartMode === 'isometric'" class="rhythm-sub">近 12 周脉冲</span>
             <span v-else class="rhythm-sub">单位：番茄数</span>
           </div>
 
@@ -567,6 +610,26 @@ function steppedBarHeight(pomodoros: number): string {
                   />
                 </div>
                 <span class="trend-day" :class="{ today: idx === weekTrend.length - 1 }">{{ idx === weekTrend.length - 1 ? '今' : item.day }}</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- 2.5D Isometric Voxel Heatmap -->
+          <div v-else-if="chartMode === 'isometric'" class="iso-deck">
+            <IsometricHeatmap
+              :data="isoHeatmapData"
+              :selected-date="selectedDate"
+              @select="handleSelectIsoDate"
+            />
+            <div v-if="selectedDate" class="day-detail-strip">
+              <div class="day-detail-top">
+                <span class="day-detail-date">{{ selectedDateLabel }}</span>
+                <span class="day-detail-summary mono-num">
+                  {{ selectedStat?.pomodoros ?? 0 }} 番茄 · {{ formatDuration(selectedStat?.focusMinutes ?? 0) }} · {{ selectedStat?.tasksCompleted ?? 0 }} 任务
+                </span>
+              </div>
+              <div v-if="selectedCompletedTitles.length > 0" class="day-detail-tags">
+                <span v-for="(t, i) in selectedCompletedTitles.slice(0, 4)" :key="i" class="day-tag">{{ t }}</span>
               </div>
             </div>
           </div>
@@ -688,7 +751,7 @@ function steppedBarHeight(pomodoros: number): string {
             </div>
             <div class="ach-next-meter">
               <div class="ach-next-bar">
-                <span :style="{ width: `${Math.min(100, Math.round((nextMilestone.progress / nextMilestone.target) * 100))}%` }" />
+                <span class="bayer-progress-fill" :style="{ width: `${Math.min(100, Math.round((nextMilestone.progress / nextMilestone.target) * 100))}%` }" />
               </div>
               <span class="ach-next-nums">{{ nextMilestone.progress }}/{{ nextMilestone.target }}</span>
             </div>
@@ -698,6 +761,15 @@ function steppedBarHeight(pomodoros: number): string {
             ✦ 全部里程碑已达成 · 共获赠 +{{ achievementStarlightBonus }} 星光
           </div>
         </section>
+
+        <!-- Data-driven Day/Night Pixel Horizon Landscape Banner -->
+        <PixelHorizonBanner
+          :daily-minutes="horizonMinutes"
+          :focus-progress="timerProgress"
+          :is-dark="resolvedColorMode === 'dark'"
+          :active="timerRunning"
+          caption="山脊是近 30 天专注 · 帆船是本轮进度"
+        />
       </div>
     </Transition>
   </div>
@@ -938,7 +1010,7 @@ function steppedBarHeight(pomodoros: number): string {
 }
 
 .t-val {
-  font-weight: 700;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
   color: var(--v2-ink);
 }
@@ -976,6 +1048,9 @@ function steppedBarHeight(pomodoros: number): string {
 }
 
 .rhythm-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   padding: 3px 9px;
   border: 0;
   border-radius: 6px;
@@ -1530,26 +1605,45 @@ function steppedBarHeight(pomodoros: number): string {
 }
 
 .counter-unit-select {
+  appearance: none;
+  -webkit-appearance: none;
   height: 32px;
-  padding: 0 6px;
+  line-height: 30px;
+  padding: 0 22px 0 10px;
   border-radius: 8px;
   border: 1px solid var(--v2-line-soft);
-  background: var(--ui-well);
+  background-color: var(--ui-well);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='8' viewBox='0 0 8 8' fill='none' stroke='%238b9199' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2 3l2 2 2-2'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 7px center;
   color: var(--v2-ink);
+  font-family: inherit;
   font-size: 11px;
+  text-align: center;
+  cursor: pointer;
+  flex-shrink: 0;
   outline: none;
+}
+
+.counter-unit-select:focus {
+  border-color: color-mix(in srgb, var(--v2-accent) 50%, transparent);
+  background-color: var(--v2-popover);
 }
 
 .counter-add-btn {
   height: 32px;
-  padding: 0 11px;
+  padding: 0 12px;
   border-radius: 8px;
   border: 1px solid color-mix(in srgb, #000 14%, var(--v2-accent));
   background: var(--v2-accent);
   color: var(--v2-on-accent);
   font-family: inherit;
   font-size: 11.5px;
-  font-weight: 600;
+  font-weight: 550;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   cursor: pointer;
   flex-shrink: 0;
 }
@@ -1592,7 +1686,7 @@ function steppedBarHeight(pomodoros: number): string {
 
 .counter-name {
   font-size: 12px;
-  font-weight: 650;
+  font-weight: 600;
   color: var(--v2-ink);
   white-space: nowrap;
   overflow: hidden;

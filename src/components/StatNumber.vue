@@ -60,10 +60,15 @@ const fontSizePx = computed(() => {
 .stat-digits {
   font-family: var(--font-mono);
   font-size: var(--stat-font-size, 14px);
-  font-weight: 700;
+  font-weight: 560;
   font-variant-numeric: tabular-nums;
-  letter-spacing: -0.02em;
+  letter-spacing: -0.015em;
   line-height: 1.15;
+}
+
+:root[data-mono-font="departure"] .stat-digits {
+  font-weight: 600;
+  letter-spacing: 0.04em;
 }
 
 .number-unit {

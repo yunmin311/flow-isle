@@ -1,3 +1,4 @@
+mod backdrop_capture;
 mod screenshot_clipboard;
 #[cfg(target_os = "windows")]
 mod social_notifications;
@@ -3473,6 +3474,7 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            backdrop_capture::capture_panel_backdrop,
             screenshot_clipboard::clipboard_image_state,
             screenshot_clipboard::copy_clipboard_text,
             screenshot_clipboard::copy_screenshot_image,

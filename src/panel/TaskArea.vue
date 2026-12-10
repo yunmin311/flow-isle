@@ -12,7 +12,9 @@ import { useClipboardHistory } from '../composables/useClipboardHistory'
 import { useCounters } from '../composables/useCounters'
 import { useDailyStats } from '../composables/useDailyStats'
 import { useMemos, getCategoryColor } from '../composables/useMemos'
+import PixelIcon from '../components/PixelIcon.vue'
 import PixelTime from '../components/PixelTime.vue'
+import PixelTomatoRow from '../components/PixelTomatoRow.vue'
 import StatNumber from '../components/StatNumber.vue'
 import CompanionEmote, { type CompanionEmoteKind } from '../components/CompanionEmote.vue'
 import { triggerPixelBurstFromEvent, triggerPixelBurstAtElement, triggerPixelDissolveAtElement } from '../utils/pixelSpark'
@@ -80,9 +82,7 @@ function startQuick() {
   start(QUICK_TASK_ID, QUICK_TASK_TITLE)
 }
 
-const progressBars = computed(() =>
-  Array.from({ length: 40 }, (_, index) => index < Math.round(progress.value * 40)),
-)
+const progressPercent = computed(() => `${Math.max(0, Math.min(1, progress.value)) * 100}%`)
 
 const heroEyebrow = computed(() => {
   if (pendingNotification.value === 'focus-done') return '专注结束'
@@ -392,19 +392,33 @@ function handleDoneTask(taskId: string, event?: MouseEvent) {
 
       <h1>{{ heroTitle }}</h1>
 
-      <div class="hero-clock">
-        <PixelTime :value="displayTime" class="pixel-time" />
+      <div class="hero-clock" :class="{ 'is-pixel-font': (settings.monoFont ?? 'jetbrains') === 'departure' }">
+        <PixelTime
+          v-if="(settings.monoFont ?? 'jetbrains') === 'departure'"
+          :value="displayTime"
+          class="hero-pixel-time"
+        />
+        <span v-else class="hero-time mono-num" :aria-label="`剩余 ${displayTime}`">{{ displayTime }}</span>
       </div>
 
-      <div class="pixel-progress" aria-hidden="true">
-        <i
-          v-for="(filled, index) in progressBars"
-          :key="index"
-          :class="{
-            filled,
-            'is-head': running && !filled && (index === 0 || progressBars[index - 1]),
-          }"
+      <div class="hero-tomatoes">
+        <PixelTomatoRow
+          :completed="todayStat.pomodoros"
+          :target="8"
+          :active="Boolean(activeTaskId)"
+          :phase="phase"
+          :size="17"
         />
+      </div>
+
+      <div class="bayer-progress" aria-hidden="true">
+        <div class="bayer-progress-track">
+          <div
+            class="bayer-progress-bar bayer-progress-fill"
+            :class="{ 'is-running': running }"
+            :style="{ width: progressPercent }"
+          />
+        </div>
       </div>
 
       <div class="hero-meta">
@@ -436,13 +450,8 @@ function handleDoneTask(taskId: string, event?: MouseEvent) {
         </template>
         <template v-else>
           <button class="primary-action" @click="handleHeroAction($event)">
-            <svg v-if="activeTaskId && running" class="btn-icon" width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-              <rect x="6" y="4.5" width="4" height="15" rx="1" />
-              <rect x="14" y="4.5" width="4" height="15" rx="1" />
-            </svg>
-            <svg v-else class="btn-icon" width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-              <path d="M7.5 5.2v13.6a1 1 0 0 0 1.52.85l10.8-6.8a1 1 0 0 0 0-1.7L9.02 4.35a1 1 0 0 0-1.52.85Z" />
-            </svg>
+            <PixelIcon v-if="activeTaskId && running" name="pause" :size="14" />
+            <PixelIcon v-else name="play" :size="14" />
             <span>{{ activeTaskId ? (running ? '暂停' : '继续') : '开始专注' }}</span>
           </button>
           <button v-if="activeTaskId && phase === 'break'" class="quiet-action" @click="skipBreak()">跳过</button>
@@ -456,10 +465,7 @@ function handleDoneTask(taskId: string, event?: MouseEvent) {
       <button type="button" class="bento-tile bento-inbox" :class="{ 'has-unread': unreadCount > 0 }" @click="emit('openNotifications')">
         <div class="bento-tile-head">
           <span class="bento-kicker">
-            <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="square" aria-hidden="true">
-              <path d="M8 2.25a3.75 3.75 0 0 0-3.75 3.75v3.25L2.75 11.25h10.5l-1.5-2V6A3.75 3.75 0 0 0 8 2.25z" />
-              <path d="M6.5 13.5h3" />
-            </svg>
+            <PixelIcon name="bell" :size="14" :filled="unreadCount > 0" />
             <span>消息中枢</span>
           </span>
           <span v-if="unreadCount > 0" class="bento-pill accent">{{ unreadCount > 99 ? '99+' : unreadCount }} 未读</span>
@@ -942,17 +948,67 @@ function handleDoneTask(taskId: string, event?: MouseEvent) {
 .hero-clock {
   display: flex;
   justify-content: center;
-  margin-bottom: 10px;
+  align-items: center;
+  min-height: 44px;
+  margin-bottom: 6px;
+  color: var(--v2-ink);
+}
+
+.hero-time {
+  font-size: 36px;
+  font-weight: 540;
+  line-height: 1.06;
+  letter-spacing: -0.025em;
+  color: var(--v2-ink);
+}
+
+.hero-pixel-time {
+  display: block;
+  height: 36px;
+  width: auto;
+  color: var(--v2-ink);
+}
+
+.focus-hero.is-running .hero-time,
+.focus-hero.is-running .hero-pixel-time {
   color: var(--v2-accent);
 }
 
-.pixel-progress {
-  display: grid;
-  grid-template-columns: repeat(40, 4px);
+.focus-hero.is-break .hero-time,
+.focus-hero.is-break .hero-pixel-time {
+  color: var(--v2-break);
+}
+
+.hero-tomatoes {
+  display: flex;
   justify-content: center;
-  gap: 3px;
-  height: 4px;
+  margin-bottom: 10px;
+}
+
+.bayer-progress {
   margin: 0 0 8px;
+}
+
+.bayer-progress-track {
+  position: relative;
+  height: 7px;
+  width: 100%;
+  border-radius: 999px;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--v2-ink) 7%, transparent);
+  border: 1px solid var(--v2-line-soft);
+}
+
+.bayer-progress-bar {
+  height: 100%;
+  min-width: 0;
+  border-radius: 999px;
+  background-color: var(--v2-accent);
+  transition: width 360ms var(--pulse-ease-out, cubic-bezier(0.23, 1, 0.32, 1));
+}
+
+.focus-hero.is-break .bayer-progress-bar {
+  background-color: var(--v2-break);
 }
 
 .pixel-progress i {
@@ -1794,8 +1850,8 @@ function handleDoneTask(taskId: string, event?: MouseEvent) {
 }
 
 @media (max-width: 399px) {
-  .pixel-progress {
-    gap: 2px;
+  .hero-time {
+    font-size: 32px;
   }
 }
 
@@ -1804,8 +1860,8 @@ function handleDoneTask(taskId: string, event?: MouseEvent) {
     padding: 12px 11px 10px;
   }
 
-  .pixel-progress {
-    gap: 1.5px;
+  .hero-time {
+    font-size: 28px;
   }
 
   .hero-meta {

@@ -688,6 +688,14 @@ function formatUpdateTime(timestamp: number): string {
     <div class="editor-top-bar">
       <BackButton class="editor-back" @click="handleBack" />
 
+      <MemoCategoryDropdown
+        v-model="localCategoryId"
+        :categories="categories"
+        size="small"
+        :showNewButton="false"
+        @change="onCategoryChange"
+      />
+
       <div class="top-bar-spacer"></div>
 
       <span class="save-time">{{ formatUpdateTime(props.memo.updatedAt) }}</span>
@@ -724,13 +732,6 @@ function formatUpdateTime(timestamp: number): string {
 
     <!-- Title Input -->
     <div class="editor-title-area">
-      <MemoCategoryDropdown
-        v-model="localCategoryId"
-        :categories="categories"
-        size="medium"
-        :showNewButton="false"
-        @change="onCategoryChange"
-      />
       <input
         ref="titleInputRef"
         v-model="localTitle"
@@ -944,7 +945,7 @@ function formatUpdateTime(timestamp: number): string {
   align-items: center;
   justify-content: space-between;
   padding: 10px 12px;
-  border-bottom: 1px solid var(--v2-line);;
+  border-bottom: 1px solid var(--v2-line);
   flex-shrink: 0;
   gap: 8px;
 }
@@ -1007,7 +1008,6 @@ function formatUpdateTime(timestamp: number): string {
 .editor-title-area {
   display: flex;
   align-items: center;
-  gap: 8px;
   padding: 8px 16px 4px;
   flex-shrink: 0;
 }
@@ -1018,8 +1018,8 @@ function formatUpdateTime(timestamp: number): string {
   background: transparent;
   border: none;
   padding: 0;
-  font-size: 20px;
-  font-weight: 600;
+  font-size: 16px;
+  font-weight: 560;
   color: var(--v2-ink);
   outline: none;
   font-family: inherit;

@@ -52,12 +52,17 @@ const hasSignal = computed(() => Boolean(props.radioPlaying) || (props.unreadCou
 .fill {
   position: relative;
   border-radius: 1px;
-  background: repeating-linear-gradient(
-    90deg,
-    var(--strip-color) 0 4px,
-    transparent 4px 6px
-  );
-  transition: width 0.56s cubic-bezier(0.22, 1, 0.36, 1);
+  background-color: var(--strip-color);
+  background-image:
+    var(--bayer-dither-overlay),
+    repeating-linear-gradient(
+      90deg,
+      transparent 0 4px,
+      color-mix(in srgb, var(--v2-shell) 42%, transparent) 4px 5px
+    );
+  background-size: 4px 4px, auto;
+  image-rendering: pixelated;
+  transition: width 0.56s var(--pulse-ease-out, cubic-bezier(0.22, 1, 0.36, 1));
   min-width: 0;
 }
 

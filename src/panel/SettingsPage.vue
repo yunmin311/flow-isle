@@ -11,6 +11,7 @@ import {
   PANEL_HEIGHT_MAX,
   type ColorMode,
   type IslandDisplayMode,
+  type MonoFontStyle,
   type PanelGlass,
   type UnreadBadgeMode,
 } from '../composables/useSettings'
@@ -318,10 +319,19 @@ const displayModeOptions: Array<{ id: IslandDisplayMode; label: string; hint: st
 ]
 
 const glassOptions: Array<{ id: PanelGlass; label: string; hint: string }> = [
-  { id: 'frost', label: '微雾凝霜', hint: '温润丝绒雾面，柔和漫反射与低眩光层次，默认最耐看' },
-  { id: 'bright', label: '清透琉璃', hint: '更高透光与轻折光边缘，轻盈通透融入桌面壁纸' },
+  { id: 'frost', label: '微雾凝霜', hint: '温润丝绒雾面 + 方向光照肌理与柔焦边缘，默认最耐看' },
+  { id: 'bright', label: '液态琉璃', hint: '高透光光学琉璃 + 方向强边光与边缘折射色散，融入桌面壁纸' },
   { id: 'acrylic', label: '静谧哑光', hint: '高不透明素瓷/矿石质感，零眩光，密集文字桌面最稳' },
 ]
+
+const monoFontOptions: Array<{ id: MonoFontStyle; label: string; hint: string }> = [
+  { id: 'jetbrains', label: '温润现代', hint: '与正文统一的克制等宽数字，零字体冲击感（默认）' },
+  { id: 'departure', label: '像素点阵', hint: '专注倒计时切换为锐利像素点阵数字，关键统计切换等宽像素节奏' },
+]
+
+const activeMonoFontHint = computed(
+  () => monoFontOptions.find(opt => opt.id === (settings.value.monoFont ?? 'jetbrains'))?.hint ?? '',
+)
 
 const unreadBadgeOptions: Array<{ id: UnreadBadgeMode; label: string; hint: string }> = [
   { id: 'off', label: '关闭', hint: '灵动岛与底栏不显示未读红点或数字，彻底告别催促焦虑' },
@@ -572,6 +582,37 @@ onUnmounted(() => {
           class="mode-btn"
           :class="{ active: settings.panelGlass === opt.id }"
           @click="settings.panelGlass = opt.id"
+          :title="opt.hint"
+        >
+          {{ opt.label }}
+        </button>
+      </div>
+
+      <div class="update-toggle-row" style="margin-top: 10px;">
+        <div class="update-copy">
+          <span class="update-label"><HintTip label="桌面光学边缘折射（Windows）" text="打开面板瞬间低开销采样背后桌面，由 WebGL2 着色器实时渲染圆角边缘折射与轻微色散；关闭或非 Windows 环境自动走纯光学边光" /></span>
+        </div>
+        <label class="switch" aria-label="桌面光学边缘折射">
+          <input v-model="settings.glassRefraction" type="checkbox" />
+          <span class="switch-track"></span>
+        </label>
+      </div>
+
+      <div class="section-subtitle">数字与计时字体<HintTip :text="activeMonoFontHint" /></div>
+      <div
+        class="mode-toggle"
+        role="group"
+        aria-label="数字与计时字体"
+        :style="{ '--seg-count': monoFontOptions.length, '--seg-index': Math.max(0, monoFontOptions.findIndex(o => o.id === (settings.monoFont ?? 'jetbrains'))) }"
+      >
+        <span class="seg-pixel-thumb" aria-hidden="true" />
+        <button
+          v-for="opt in monoFontOptions"
+          :key="opt.id"
+          type="button"
+          class="mode-btn"
+          :class="{ active: (settings.monoFont ?? 'jetbrains') === opt.id }"
+          @click="settings.monoFont = opt.id"
           :title="opt.hint"
         >
           {{ opt.label }}

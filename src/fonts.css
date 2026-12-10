@@ -1,0 +1,5 @@
+/* FlowIsle Local Font Registry
+ * Run `node scripts/fetch-fonts.mjs` on an online machine to populate `public/fonts/*.woff2`
+ * and unlock 100% offline Inter + MiSans + JetBrains Mono + Departure Mono.
+ * Until fetched, `src/theme.css` cleanly uses installed Noto Sans SC / PingFang SC / Fira Code / Cascadia Mono.
+ */

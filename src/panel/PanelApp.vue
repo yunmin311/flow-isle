@@ -22,6 +22,8 @@ import { useCompanion } from '../composables/useCompanion'
 import { installGlobalPixelSpark } from '../utils/pixelSpark'
 import TaskArea from './TaskArea.vue'
 import PanelTitleBar from './PanelTitleBar.vue'
+import LiquidGlassBackdrop from '../components/LiquidGlassBackdrop.vue'
+import PixelIcon, { type PixelIconName } from '../components/PixelIcon.vue'
 
 type PanelViewKey = 'tasks' | 'todo' | 'taskDetail' | 'settings' | 'memos' | 'stats' | 'radio' | 'notifications' | 'clipboard'
 type AsyncPanelViewKey = Exclude<PanelViewKey, 'tasks'>
@@ -70,7 +72,16 @@ interface PanelTransitionMetrics {
 }
 
 const { startBridge } = useTimerBridge()
-const { settings, settingsReady } = useSettings()
+const { settings, settingsReady, activeTheme, resolvedColorMode } = useSettings()
+const backdropRef = ref<InstanceType<typeof LiquidGlassBackdrop> | null>(null)
+const backdropCaptureNonce = ref(0)
+
+const shellTintHex = computed(() =>
+  resolvedColorMode.value === 'dark' ? activeTheme.value.darkShell : activeTheme.value.lightShell,
+)
+const shellAccentHex = computed(() =>
+  resolvedColorMode.value === 'dark' ? activeTheme.value.darkFocusColor : activeTheme.value.focusColor,
+)
 const showOnboarding = ref(false)
 let onboardingAutoChecked = false
 
@@ -401,6 +412,7 @@ const navItems: ReadonlyArray<{
   label: string
   title: string
   isBrand: boolean
+  pixelIcon: PixelIconName
   icon: NavIconSpec
 }> = [
   {
@@ -408,6 +420,7 @@ const navItems: ReadonlyArray<{
     label: '首页',
     title: 'FlowIsle',
     isBrand: true,
+    pixelIcon: 'home',
     icon: {
       fill: 'M4.75 9.25L10 4.25l5.25 5v6.75h-3.5v-4.25h-3.5V16h-3.5z',
       paths: [
@@ -422,6 +435,7 @@ const navItems: ReadonlyArray<{
     label: '清单',
     title: '清单与备忘',
     isBrand: false,
+    pixelIcon: 'checklist',
     icon: {
       fill: 'M5.75 3.25h8.5a2.5 2.5 0 0 1 2.5 2.5v8.5a2.5 2.5 0 0 1-2.5 2.5h-8.5a2.5 2.5 0 0 1-2.5-2.5v-8.5a2.5 2.5 0 0 1 2.5-2.5z',
       paths: ['M6.75 10.25L9 12.5L13.75 7.5'],
@@ -433,6 +447,7 @@ const navItems: ReadonlyArray<{
     label: '消息',
     title: '消息中心',
     isBrand: false,
+    pixelIcon: 'bell',
     icon: {
       fill: 'M10 3.75a4.25 4.25 0 0 0-4.25 4.25v3.25L4.25 13.75h11.5l-1.5-2.5V8A4.25 4.25 0 0 0 10 3.75z',
       paths: [
@@ -447,6 +462,7 @@ const navItems: ReadonlyArray<{
     label: '足迹',
     title: '足迹与伙伴',
     isBrand: false,
+    pixelIcon: 'chart',
     icon: {
       fill: 'M4.25 10.5h2.5v5.75h-2.5zM8.75 4.75h2.5v11.5h-2.5zM13.25 7.75h2.5v8.5h-2.5z',
       paths: ['M2.75 16.5H17.25'],
@@ -641,6 +657,19 @@ async function onWindowTransition(rawPayload: WindowTransitionPayload) {
     } catch {
       // 命令不可用时忽略
     }
+    // 面板展开前瞬间采样背后纯净桌面区域，用于 Windows WebGL2 真实边缘折射
+    if (!IS_MACOS && settings.value.glassRefraction !== false && settings.value.panelOpacity < 0.995) {
+      void backdropRef.value?.refreshCapture(
+        inlineMetrics
+          ? {
+              x: inlineMetrics.panel_x,
+              y: inlineMetrics.panel_y,
+              width: inlineMetrics.panel_width,
+              height: inlineMetrics.panel_height,
+            }
+          : undefined,
+      )
+    }
     pulsePanelGlass(460)
     runOpenAnimation()
     return
@@ -796,6 +825,16 @@ async function closeWindow() {
     @animationend="onPanelAnimationEnd"
   >
     <div class="panel-card">
+      <LiquidGlassBackdrop
+        ref="backdropRef"
+        :glass-mode="settings.panelGlass"
+        :color-mode="resolvedColorMode"
+        :opacity="settings.panelOpacity"
+        :refraction-enabled="!IS_MACOS && settings.glassRefraction !== false"
+        :capture-trigger="backdropCaptureNonce"
+        :tint-hex="shellTintHex"
+        :accent-hex="shellAccentHex"
+      />
       <div class="panel-tint" />
       <div class="panel-sheen" />
       <div class="panel-vignette" />
@@ -902,23 +941,11 @@ async function closeWindow() {
             @click="navigateNav(item.key)"
           >
             <span class="nav-icon" aria-hidden="true">
-              <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">
-                <path v-if="item.icon.fill" :d="item.icon.fill" fill="currentColor" fill-opacity="0.13" stroke="none" />
-                <rect
-                  v-for="(r, ri) in item.icon.rects"
-                  :key="`${item.key}-rect-${ri}`"
-                  :x="r.x"
-                  :y="r.y"
-                  :width="r.w"
-                  :height="r.h"
-                  :rx="r.rx ?? 0"
-                />
-                <path
-                  v-for="(path, pathIndex) in item.icon.paths"
-                  :key="`${item.key}-icon-${pathIndex}`"
-                  :d="path"
-                />
-              </svg>
+              <PixelIcon
+                :name="item.pixelIcon"
+                :size="16"
+                :filled="!isUtilityView && activeNavKey === item.key"
+              />
               <span
                 v-if="item.key === 'notifications' && unreadCount > 0 && (settings.unreadBadgeMode ?? 'off') === 'count'"
                 class="nav-badge"
@@ -977,6 +1004,23 @@ async function closeWindow() {
   /* 防止 focus/scrollIntoView 滚动外壳并导致整页位移。 */
   overflow: clip;
   contain: layout style;
+}
+
+/* 135° 方向性光学边光环（借鉴布白 LiquidMorph 边光角度 + 边缘映色，零外溢） */
+.panel-card::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1.25px;
+  background: var(--glass-rim-gradient);
+  opacity: var(--glass-rim-opacity, 0.78);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask-composite: exclude;
+  pointer-events: none;
+  z-index: 6;
 }
 
 .panel-tint,
@@ -1042,15 +1086,15 @@ async function closeWindow() {
   }
 }
 
-/* 零滤镜超轻量微雾纹理：取代昂贵的实时 SVG feTurbulence，缩放动画期 0 GPU 滤波开销 */
+/* 静态缓存 SVG 方向光照磨砂肌理（借鉴 obsidian-still feDiffuseLighting，缩放动画期 0 GPU 滤波开销） */
 .panel-sheen::after {
   content: '';
   position: absolute;
   inset: 0;
-  background-image:
-    radial-gradient(circle at 1px 1px, color-mix(in srgb, var(--v2-ink) 14%, transparent) 0.65px, transparent 0);
-  background-size: 6px 6px;
-  opacity: calc(var(--panel-grain, 0) * 0.55);
+  background-image: var(--glass-frost-texture);
+  background-size: var(--panel-grain-size, 120px) var(--panel-grain-size, 120px);
+  opacity: calc(var(--panel-grain, 0) * 1.45);
+  mix-blend-mode: overlay;
   pointer-events: none;
 }
 
@@ -1367,14 +1411,12 @@ async function closeWindow() {
   z-index: 7;
   display: flex;
   align-items: center;
-  /* 底栏并入面板外壳：不再做第二张悬浮卡片 */
-  margin: 0;
-  padding: 6px 10px 8px;
-  border: 0;
-  border-top: 1px solid var(--v2-line-soft);
-  border-radius: 0;
-  background: transparent;
-  box-shadow: none;
+  margin: 4px 10px 9px;
+  padding: 3px;
+  border: 1px solid var(--glass-nav-border, var(--v2-line));
+  border-radius: 15px;
+  background: var(--glass-nav-bg, var(--v2-surface));
+  box-shadow: var(--glass-nav-shadow, var(--floating-pill-shadow));
   flex-shrink: 0;
 }
 
@@ -1384,8 +1426,8 @@ async function closeWindow() {
   grid-template-columns: repeat(var(--nav-count, 4), minmax(0, 1fr));
   align-items: center;
   width: 100%;
-  padding: 2px 0;
-  border-radius: 10px;
+  padding: 0;
+  border-radius: 12px;
   background: transparent;
   border: none;
   box-shadow: none;
@@ -1393,16 +1435,19 @@ async function closeWindow() {
 
 .nav-pixel-slider {
   position: absolute;
-  top: 2px;
-  bottom: 2px;
+  top: 0;
+  bottom: 0;
   left: 0;
   width: calc(100% / var(--nav-count, 4));
-  border-radius: 9px;
-  background-color: var(--v2-surface);
-  border: 1px solid color-mix(in srgb, var(--v2-accent) 20%, var(--v2-line));
+  border-radius: 11px;
+  background: color-mix(in srgb, var(--v2-accent) 11%, var(--v2-surface));
+  border: 1px solid color-mix(in srgb, var(--v2-accent) 26%, var(--v2-line));
   box-shadow: var(--floating-pill-shadow);
   transform: translate3d(calc(var(--nav-index, 0) * 100%), 0, 0);
-  transition: transform 230ms cubic-bezier(0.22, 1.06, 0.36, 1), opacity 180ms ease, box-shadow 180ms ease;
+  transition:
+    transform 240ms var(--spring-snappy, cubic-bezier(0.22, 1.12, 0.36, 1)),
+    opacity 180ms ease,
+    box-shadow 180ms ease;
   pointer-events: none;
   z-index: 0;
 }
@@ -1492,8 +1537,8 @@ async function closeWindow() {
 
 .nav-icon {
   position: relative;
-  width: 13.5px;
-  height: 13.5px;
+  width: 16px;
+  height: 16px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1530,8 +1575,8 @@ async function closeWindow() {
 }
 
 .nav-icon svg {
-  width: 13.5px;
-  height: 13.5px;
+  width: 16px;
+  height: 16px;
   display: block;
 }
 
