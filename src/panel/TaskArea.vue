@@ -750,14 +750,14 @@ function handleDoneTask(taskId: string, event?: MouseEvent) {
   position: relative;
   flex-shrink: 0;
   padding: 13px 14px 12px;
-  border-radius: 16px;
+  border-radius: 15px;
   border: 1px solid var(--v2-line-soft);
   background:
-    radial-gradient(ellipse at 86% 10%, var(--v2-glow), transparent 62%),
+    radial-gradient(ellipse at 92% 10%, var(--v2-glow), transparent 64%),
     var(--v2-surface);
   box-shadow:
     inset 0 1px 0 var(--v2-specular),
-    0 6px 18px var(--v2-shadow);
+    0 6px 16px var(--v2-shadow);
   color: var(--v2-ink);
   transition: background 420ms ease, border-color 360ms ease, box-shadow 360ms ease;
 }
@@ -1295,11 +1295,10 @@ function handleDoneTask(taskId: string, event?: MouseEvent) {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-size: 11px;
+  font-size: 11.5px;
+  font-weight: 650;
   color: var(--v2-secondary);
   margin-bottom: 0;
-  font-weight: 600;
-  letter-spacing: 0.3px;
 }
 
 .zone-header::before {
@@ -1308,7 +1307,7 @@ function handleDoneTask(taskId: string, event?: MouseEvent) {
   height: 5px;
   border-radius: 1px;
   background: var(--v2-accent);
-  opacity: 0.78;
+  opacity: 0.8;
   flex-shrink: 0;
 }
 
@@ -1677,7 +1676,7 @@ function handleDoneTask(taskId: string, event?: MouseEvent) {
 
 .bento-mini {
   min-width: 0;
-  border-radius: 12px;
+  border-radius: 13px;
   border: 1px solid var(--v2-line-soft);
   background: var(--v2-surface);
   box-shadow: inset 0 1px 0 var(--v2-specular);
@@ -1689,7 +1688,7 @@ function handleDoneTask(taskId: string, event?: MouseEvent) {
   display: flex;
   flex-direction: column;
   justify-content: center;
-  gap: 4px;
+  gap: 5px;
   padding: 9px 11px;
   text-align: left;
   cursor: pointer;
@@ -1699,6 +1698,25 @@ function handleDoneTask(taskId: string, event?: MouseEvent) {
 .bento-stats-mini:hover {
   border-color: color-mix(in srgb, var(--v2-accent) 26%, var(--v2-line));
   transform: translate3d(0, -1px, 0);
+}
+
+.bento-stats-mini .mini-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  font-weight: 650;
+  color: var(--v2-secondary);
+}
+
+.bento-stats-mini .mini-label::before {
+  content: '';
+  width: 5px;
+  height: 5px;
+  border-radius: 1px;
+  background: var(--v2-accent);
+  opacity: 0.8;
+  flex-shrink: 0;
 }
 
 .mini-label {
@@ -1711,7 +1729,11 @@ function handleDoneTask(taskId: string, event?: MouseEvent) {
 .mini-metrics {
   display: inline-flex;
   align-items: baseline;
+  align-self: flex-start;
   gap: 5px;
+  padding: 5px 9px;
+  border-radius: 8px;
+  background: var(--ui-well);
   color: var(--v2-ink);
   font-variant-numeric: tabular-nums;
 }

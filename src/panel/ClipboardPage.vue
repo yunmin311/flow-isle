@@ -317,6 +317,7 @@ async function handleClearUnpinned() {
           </button>
         </div>
 
+        <div class="bento-label clip-filter-label">筛选</div>
         <div class="clip-filter-row" role="group" aria-label="筛选剪贴板类型">
           <button
             v-for="opt in filterOptions"
@@ -535,9 +536,10 @@ async function handleClearUnpinned() {
   display: grid;
   grid-template-columns: repeat(var(--seg-count, 3), minmax(0, 1fr));
   padding: 2px;
-  border-radius: 10px;
+  border-radius: 11px;
   background: var(--ui-well);
   border: 1px solid var(--v2-line-soft);
+  flex-shrink: 0;
 }
 
 .clip-tab-thumb {
@@ -657,10 +659,29 @@ async function handleClearUnpinned() {
   flex-direction: column;
   gap: 8px;
   padding: 9px 10px;
-  border-radius: 12px;
+  border-radius: 13px;
   background: var(--v2-surface);
   border: 1px solid var(--v2-line-soft);
   box-shadow: inset 0 1px 0 var(--v2-specular);
+  flex-shrink: 0;
+}
+
+.bento-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  font-weight: 650;
+  color: var(--v2-secondary);
+}
+
+.bento-label::before {
+  content: '';
+  width: 5px;
+  height: 5px;
+  border-radius: 1px;
+  background: var(--v2-accent);
+  opacity: 0.8;
   flex-shrink: 0;
 }
 
@@ -747,38 +768,43 @@ async function handleClearUnpinned() {
   cursor: default;
 }
 
+.clip-filter-label {
+  align-self: flex-start;
+}
+
 .clip-filter-row {
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  gap: 5px;
-  flex-wrap: wrap;
+  align-self: flex-start;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 8px;
+  background: var(--ui-well);
 }
 
 .clip-filter-chip {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 3px 10px;
-  border-radius: 7px;
-  border: 1px solid var(--v2-line);
-  background: var(--ui-well);
-  color: var(--v2-secondary);
+  padding: 2px 7px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--v2-muted);
   font-family: inherit;
-  font-size: 11.5px;
-  font-weight: 550;
+  font-size: 10.5px;
+  font-weight: 500;
   cursor: pointer;
-  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+  transition: background-color 140ms ease, color 140ms ease;
 }
 
 .clip-filter-chip:hover {
-  background: var(--ui-hover);
   color: var(--v2-ink);
 }
 
 .clip-filter-chip.active {
-  background: var(--v2-accent-soft);
-  border-color: color-mix(in srgb, var(--v2-accent) 34%, transparent);
-  color: var(--v2-accent);
+  background: var(--v2-accent);
+  color: var(--v2-on-accent);
   font-weight: 600;
 }
 
@@ -994,7 +1020,7 @@ async function handleClearUnpinned() {
   flex-direction: column;
   gap: 7px;
   padding: 9px 10px 8px;
-  border-radius: 12px;
+  border-radius: 13px;
   background: var(--v2-surface);
   border: 1px solid var(--v2-line-soft);
   box-shadow: inset 0 1px 0 var(--v2-specular);

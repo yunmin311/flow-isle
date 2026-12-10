@@ -492,9 +492,9 @@ function handleCloseCategoryDialog() {
 .memo-item {
   padding: 11px 12px;
   margin-bottom: 8px;
-  border-radius: 12px;
+  border-radius: 13px;
+  border: 1px solid var(--v2-line-soft);
   background: var(--v2-surface);
-  border: 1px solid var(--v2-line);
   box-shadow: inset 0 1px 0 var(--v2-specular);
   cursor: pointer;
   transition: background-color 180ms ease, border-color 180ms ease, box-shadow 180ms ease;
@@ -526,9 +526,9 @@ function handleCloseCategoryDialog() {
 }
 
 .memo-item-title {
-  font-size: 16px;
+  font-size: 13.5px;
   font-weight: 600;
-  line-height: 1.35;
+  line-height: 1.38;
   color: var(--v2-ink);
   white-space: nowrap;
   overflow: hidden;

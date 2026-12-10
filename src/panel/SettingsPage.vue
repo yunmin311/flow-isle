@@ -1151,8 +1151,7 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 10px 12px;
-  border-bottom: 1px solid var(--v2-line);;
+  padding: 0;
   flex-shrink: 0;
 }
 
@@ -1203,16 +1202,6 @@ onUnmounted(() => {
 
 .settings-section {
   flex-shrink: 0;
-  padding: 14px 14px 16px;
-  border-bottom: 1px solid var(--v2-line);
-}
-
-.section-title {
-  font-size: 12px;
-  color: var(--v2-muted);
-  font-weight: 600;
-  letter-spacing: 0.02em;
-  margin-bottom: 10px;
 }
 
 .section-subtitle {
@@ -1224,44 +1213,12 @@ onUnmounted(() => {
   margin-bottom: 6px;
 }
 
-.mode-toggle {
-  display: flex;
-  align-items: center;
-  border: 1px solid color-mix(in srgb, var(--focus-color) 82%, transparent);
-  border-radius: 999px;
-  overflow: hidden;
-  width: fit-content;
-  max-width: 100%;
-}
-
 .mode-btn {
   appearance: none;
-  border: none;
-  background: transparent;
-  color: var(--v2-ink);
-  font-size: 12px;
-  font-weight: 600;
   line-height: 1;
   height: 28px;
-  padding: 0 14px;
   cursor: pointer;
-  transition: background 0.22s ease, color 0.22s ease;
   white-space: nowrap;
-}
-
-.mode-btn + .mode-btn {
-  border-left: 1px solid color-mix(in srgb, var(--focus-color) 58%, transparent);
-}
-
-.mode-btn:hover {
-  background: color-mix(in srgb, var(--focus-color) 15%, transparent);
-}
-
-.mode-btn.active {
-  background-color: var(--focus-color);
-  background-image: var(--pixel-dither);
-  box-shadow: var(--pixel-bevel-sm);
-  color: var(--v2-on-accent);
 }
 
 /* 更新 */

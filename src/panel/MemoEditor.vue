@@ -944,8 +944,7 @@ function formatUpdateTime(timestamp: number): string {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 10px 12px;
-  border-bottom: 1px solid var(--v2-line);
+  padding: 0;
   flex-shrink: 0;
   gap: 8px;
 }
@@ -1008,7 +1007,7 @@ function formatUpdateTime(timestamp: number): string {
 .editor-title-area {
   display: flex;
   align-items: center;
-  padding: 10px 12px 4px;
+  padding: 0;
   flex-shrink: 0;
 }
 
@@ -1017,6 +1016,7 @@ function formatUpdateTime(timestamp: number): string {
   min-width: 0;
   background: transparent;
   border: none;
+  margin: 0;
   padding: 0;
   font-size: 16px;
   font-weight: 560;
@@ -1034,7 +1034,7 @@ function formatUpdateTime(timestamp: number): string {
   display: flex;
   align-items: center;
   gap: 4px;
-  margin: 0 12px;
+  margin: 0;
   padding: 6px 0 8px;
   border-bottom: 1px solid var(--v2-line);
   flex-shrink: 0;
@@ -1153,12 +1153,12 @@ function formatUpdateTime(timestamp: number): string {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  margin: 8px 12px 12px;
-  padding: 12px 14px;
-  border-radius: 12px;
+  margin: 0;
+  padding: 0;
+  border-radius: 13px;
+  border: 1px solid var(--v2-line-soft);
   background: var(--v2-surface);
-  border: 1px solid var(--v2-line);
-  box-shadow: var(--pixel-lcd-well);
+  box-shadow: inset 0 1px 0 var(--v2-specular);
 }
 
 .editor-content-wrapper::-webkit-scrollbar {

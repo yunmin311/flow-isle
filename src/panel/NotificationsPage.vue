@@ -806,11 +806,11 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 8px 11px;
+  padding: 9px 11px;
   margin-bottom: 10px;
-  border-radius: 12px;
+  border-radius: 13px;
   background: var(--v2-surface);
-  border: 1px solid var(--v2-line);
+  border: 1px solid var(--v2-line-soft);
   box-shadow: inset 0 1px 0 var(--v2-specular);
   flex-shrink: 0;
 }
@@ -959,9 +959,9 @@ onUnmounted(() => {
   flex-direction: column;
   gap: 6px;
   padding: 10px 11px;
-  border-radius: 10px;
-  border: 1px solid color-mix(in srgb, var(--v2-alert) 38%, var(--v2-line));
-  background: color-mix(in srgb, var(--v2-alert) 10%, var(--v2-surface));
+  border-radius: 13px;
+  border: 1px solid var(--v2-line-soft);
+  background: var(--v2-surface);
   box-shadow: inset 0 1px 0 var(--v2-specular);
 }
 
@@ -1073,8 +1073,8 @@ onUnmounted(() => {
   box-sizing: border-box;
   min-width: 0;
   padding: 9px 11px;
-  border-radius: 10px;
-  border: 1px solid var(--v2-line);
+  border-radius: 13px;
+  border: 1px solid var(--v2-line-soft);
   background: var(--v2-surface);
   box-shadow: inset 0 1px 0 var(--v2-specular);
   cursor: pointer;
@@ -1207,8 +1207,7 @@ onUnmounted(() => {
 .copy-btn {
   flex-shrink: 0;
   border: 1px solid var(--v2-line);
-  background: var(--v2-surface);
-  box-shadow: var(--pixel-keycap);
+  background: var(--ui-well);
   color: var(--v2-secondary);
   font-size: 10.5px;
   font-family: inherit;
@@ -1227,7 +1226,7 @@ onUnmounted(() => {
 
 .copy-btn:active:not(:disabled) {
   transform: translate3d(0, 1px, 0);
-  box-shadow: var(--pixel-keycap-pressed);
+  box-shadow: inset 0 1px 2px color-mix(in srgb, var(--v2-ink) 12%, transparent);
 }
 
 .copy-btn:disabled {

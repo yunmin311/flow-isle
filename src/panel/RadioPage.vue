@@ -238,8 +238,7 @@ const SPECTRUM_BARS = [42, 76, 58, 92, 66, 84, 52, 96, 70, 82, 48, 64]
     <div class="now-playing">
       <section class="radio-content" :class="{ 'is-playing': playing, 'is-loading': loading }" aria-label="专注电台播放器">
         <div class="radio-eyebrow">
-          <span class="pixel-status" :class="{ active: playing, loading }" aria-hidden="true"></span>
-          <span>{{ playing ? '正在播放' : loading ? '连接中…' : '专注电台' }}</span>
+          <span class="bento-label">{{ playing ? '正在播放' : loading ? '连接中…' : '专注电台' }}</span>
           <span v-if="currentStation" class="radio-mode-chip">{{ isLocalMedia ? '音频' : 'LIVE' }}</span>
         </div>
         <div class="station-info">
@@ -302,7 +301,7 @@ const SPECTRUM_BARS = [42, 76, 58, 92, 66, 84, 52, 96, 70, 82, 48, 64]
               @pointerup="onSeekUp"
               @pointercancel="onSeekUp"
             >
-              <div class="progress-fill" :style="{ width: `${progress * 100}%` }"></div>
+              <div class="progress-fill bayer-progress-fill" :style="{ width: `${progress * 100}%` }"></div>
               <div class="progress-thumb" :style="{ left: `${progress * 100}%` }"></div>
             </div>
             <span class="time-label"><StatNumber :value="formatTime(duration)" :size="16" inline /></span>
@@ -579,9 +578,10 @@ const SPECTRUM_BARS = [42, 76, 58, 92, 66, 84, 52, 96, 70, 82, 48, 64]
   flex-wrap: wrap;
   gap: 5px;
   align-items: center;
-  border-radius: 11px;
+  border-radius: 13px;
   background: var(--v2-surface);
   border: 1px solid var(--v2-line-soft);
+  box-shadow: inset 0 1px 0 var(--v2-specular);
   flex-shrink: 0;
 }
 
@@ -653,18 +653,18 @@ const SPECTRUM_BARS = [42, 76, 58, 92, 66, 84, 52, 96, 70, 82, 48, 64]
 
 .radio-content {
   position: relative;
-  border-radius: 16px;
+  border-radius: 15px;
   padding: 12px 14px 11px;
   display: flex;
   flex-direction: column;
   gap: 9px;
   background:
-    radial-gradient(ellipse at 82% 14%, var(--v2-glow), transparent 64%),
+    radial-gradient(ellipse at 92% 10%, var(--v2-glow), transparent 64%),
     var(--v2-surface);
   box-shadow:
     inset 0 1px 0 var(--v2-specular),
-    0 6px 18px var(--v2-shadow);
-  border: 1px solid var(--v2-line);
+    0 6px 16px var(--v2-shadow);
+  border: 1px solid var(--v2-line-soft);
   transition: background 360ms ease, border-color 280ms ease, box-shadow 280ms ease;
 }
 
@@ -676,34 +676,26 @@ const SPECTRUM_BARS = [42, 76, 58, 92, 66, 84, 52, 96, 70, 82, 48, 64]
   display: flex;
   align-items: center;
   gap: 7px;
-  color: var(--v2-secondary);
-  font-size: 11px;
   min-width: 0;
 }
 
-.pixel-status {
-  width: 7px;
-  height: 7px;
-  flex-shrink: 0;
+.bento-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  font-weight: 650;
+  color: var(--v2-secondary);
+}
+
+.bento-label::before {
+  content: '';
+  width: 5px;
+  height: 5px;
   border-radius: 1px;
-  background: var(--v2-muted);
-  transition: background 240ms ease, box-shadow 240ms ease;
-}
-
-.pixel-status.active {
   background: var(--v2-accent);
-  animation: radio-pixel-beat 1.8s steps(2, end) infinite;
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--v2-accent) 26%, transparent);
-}
-
-.pixel-status.loading {
-  background: var(--v2-alert);
-  animation: radio-pixel-beat 0.9s steps(2, end) infinite;
-}
-
-@keyframes radio-pixel-beat {
-  0%, 100% { transform: scale(1); opacity: 1; }
-  50% { transform: scale(1.2); opacity: 0.7; }
+  opacity: 0.8;
+  flex-shrink: 0;
 }
 
 .radio-mode-chip {
@@ -925,11 +917,7 @@ const SPECTRUM_BARS = [42, 76, 58, 92, 66, 84, 52, 96, 70, 82, 48, 64]
   left: 0;
   height: 4px;
   border-radius: 0;
-  background: repeating-linear-gradient(
-    90deg,
-    var(--focus-color) 0 4px,
-    transparent 4px 6px
-  );
+  background-color: var(--focus-color);
   pointer-events: none;
   transition: width 0.12s linear;
 }
@@ -1100,9 +1088,10 @@ const SPECTRUM_BARS = [42, 76, 58, 92, 66, 84, 52, 96, 70, 82, 48, 64]
   grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 4px;
   padding: 2px;
-  border-radius: 10px;
+  border-radius: 11px;
   background: var(--ui-well);
   border: 1px solid var(--v2-line-soft);
+  box-shadow: inset 0 1px 0 var(--v2-specular);
   flex-shrink: 0;
 }
 
@@ -1186,7 +1175,7 @@ const SPECTRUM_BARS = [42, 76, 58, 92, 66, 84, 52, 96, 70, 82, 48, 64]
   padding: 7px 10px;
   background: var(--v2-surface);
   border: 1px solid var(--v2-line-soft);
-  border-radius: 11px;
+  border-radius: 13px;
   box-shadow: inset 0 1px 0 var(--v2-specular);
   cursor: pointer;
   transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease;
