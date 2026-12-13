@@ -5,6 +5,7 @@ import { emit, listen } from '@tauri-apps/api/event'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow'
 import { useTimerBridge } from '../composables/useTimerBridge'
+import { useFocusStreakSync } from '../composables/useTimer'
 import { useSettings } from '../composables/useSettings'
 import { useNotifications } from '../composables/useNotifications'
 import { startScreenshotCollection } from '../composables/useScreenshots'
@@ -71,6 +72,7 @@ interface PanelTransitionMetrics {
 }
 
 const { startBridge } = useTimerBridge()
+useFocusStreakSync('panel')
 const { settings, settingsReady, activeTheme, resolvedColorMode } = useSettings()
 const backdropRef = ref<InstanceType<typeof LiquidGlassBackdrop> | null>(null)
 const panelLive = ref(false)
@@ -248,8 +250,6 @@ const activeNavIndex = computed(() => {
 })
 const navGliding = ref(false)
 const navSlideDir = ref<1 | -1>(1)
-const viewSlideDir = ref<1 | -1>(1)
-const viewEnterClass = ref('')
 let navGlideTimer: number | null = null
 let viewEnterTimer: number | null = null
 let navSeq = 0
@@ -264,24 +264,18 @@ function triggerNavGlide(dir: 1 | -1) {
   }, 240)
 }
 
-function triggerViewEnter(dir: 1 | -1) {
-  if (typeof window === 'undefined' || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
-  viewSlideDir.value = dir
-  viewEnterClass.value = ''
+function triggerViewSwap() {
+  if (typeof window === "undefined" || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return
   if (viewEnterTimer !== null) window.clearTimeout(viewEnterTimer)
   const el = panelContent.value
-  if (el) {
-    el.classList.remove('view-enter-next', 'view-enter-prev')
-    void el.offsetWidth
-    const cls = dir > 0 ? 'view-enter-next' : 'view-enter-prev'
-    viewEnterClass.value = cls
-    el.classList.add(cls)
-    viewEnterTimer = window.setTimeout(() => {
-      el.classList.remove('view-enter-next', 'view-enter-prev')
-      viewEnterClass.value = ''
-      viewEnterTimer = null
-    }, 240)
-  }
+  if (!el) return
+  el.classList.remove("view-swap-enter")
+  void el.offsetWidth
+  el.classList.add("view-swap-enter")
+  viewEnterTimer = window.setTimeout(() => {
+    el.classList.remove("view-swap-enter")
+    viewEnterTimer = null
+  }, 150)
 }
 
 function commitNavigation(nextView: PanelViewKey) {
@@ -309,11 +303,11 @@ function commitNavigation(nextView: PanelViewKey) {
     triggerNavGlide(dir)
   }
   currentView.value = nextView
-
   void nextTick(() => {
     const nextChild = panelContent.value?.firstElementChild as HTMLElement | null
     if (nextChild) nextChild.scrollTop = viewScrollMemory.get(nextView) ?? 0
-    triggerViewEnter(dir)
+    focusNotificationDestination()
+    triggerViewSwap()
   })
 }
 
@@ -1310,34 +1304,19 @@ async function closeWindow() {
   width: 100%;
 }
 
-/* 主页面与底栏滑块同频轻盈滑入（chunk 就绪后触发，8px 位移 + 0.25→1 淡入 + 220ms 缓动，零抽搐） */
-.panel-body.view-enter-next {
-  animation: view-enter-next 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+.panel-body.view-swap-enter > * {
+  animation: panel-view-enter 130ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
-.panel-body.view-enter-prev {
-  animation: view-enter-prev 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-
-@keyframes view-enter-next {
+@keyframes panel-view-enter {
   from {
-    opacity: 0.25;
-    transform: translate3d(8px, 0, 0);
+    opacity: 0.88;
+    transform: translateY(3px);
   }
+
   to {
     opacity: 1;
-    transform: translate3d(0, 0, 0);
-  }
-}
-
-@keyframes view-enter-prev {
-  from {
-    opacity: 0.25;
-    transform: translate3d(-8px, 0, 0);
-  }
-  to {
-    opacity: 1;
-    transform: translate3d(0, 0, 0);
+    transform: translateY(0);
   }
 }
 
@@ -1610,8 +1589,10 @@ async function closeWindow() {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .panel-body.view-enter-next,
-  .panel-body.view-enter-prev,
+  .panel-body.view-swap-enter > * {
+    animation: none;
+  }
+
   .workspace-subbar {
     animation: none;
   }

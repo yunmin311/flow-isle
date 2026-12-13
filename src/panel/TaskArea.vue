@@ -54,6 +54,8 @@ const {
   progress,
   totalDuration,
   phase,
+  breakKind,
+  phaseAccentColor,
   pendingNotification,
   abandon,
   skipBreak,
@@ -375,7 +377,14 @@ function handleDoneTask(taskId: string, event: MouseEvent) {
 <template>
   <div class="home-page bento-deck">
     <!-- Bento 1: Focus Engine × Live Companion Hero -->
-    <section ref="heroRef" class="focus-hero" :class="{ 'is-break': phase === 'break', 'is-running': running }" tabindex="-1" aria-label="专注计时">
+    <section
+      ref="heroRef"
+      class="focus-hero"
+      :class="{ 'is-break': phase === 'break', 'is-running': running }"
+      :style="{ '--active-color': phaseAccentColor }"
+      tabindex="-1"
+      aria-label="专注计时"
+    >
       <div class="hero-top-row">
         <div class="hero-eyebrow">
           <span class="pixel-status" aria-hidden="true"></span>
@@ -417,6 +426,7 @@ function handleDoneTask(taskId: string, event: MouseEvent) {
           :target="settings.dailyPomodoroTarget"
           :active="Boolean(activeTaskId && running)"
           :phase="phase"
+          :break-kind="breakKind"
           :size="17"
         />
       </div>
@@ -570,7 +580,7 @@ function handleDoneTask(taskId: string, event: MouseEvent) {
         <div
           v-if="quickActive"
           class="focus-task-item is-running"
-          :style="{ '--active-color': phase === 'break' ? 'var(--break-color)' : 'var(--focus-color)' }"
+          :style="{ '--active-color': phaseAccentColor }"
         >
           <div class="task-row">
             <span class="running-dot" :class="{ paused: !running }" aria-hidden="true"></span>
@@ -600,7 +610,7 @@ function handleDoneTask(taskId: string, event: MouseEvent) {
             :key="task.id"
             class="focus-task-item"
             :class="{ 'is-running': activeTaskId === task.id }"
-            :style="activeTaskId === task.id ? { '--active-color': phase === 'break' ? 'var(--break-color)' : 'var(--focus-color)' } : undefined"
+            :style="activeTaskId === task.id ? { '--active-color': phaseAccentColor } : undefined"
           >
             <div class="task-row">
               <span v-if="activeTaskId === task.id" class="running-dot" :class="{ paused: !running }" aria-hidden="true"></span>
@@ -823,38 +833,20 @@ function handleDoneTask(taskId: string, event: MouseEvent) {
 .focus-hero::before {
   top: 7px;
   left: 7px;
-  border-top: 2px solid var(--v2-accent);
-  border-left: 2px solid var(--v2-accent);
+  border-top: 2px solid var(--active-color);
+  border-left: 2px solid var(--active-color);
 }
 
 .focus-hero::after {
   right: 7px;
   bottom: 7px;
-  border-right: 2px solid var(--v2-accent);
-  border-bottom: 2px solid var(--v2-accent);
+  border-right: 2px solid var(--active-color);
+  border-bottom: 2px solid var(--active-color);
 }
 
 .focus-hero.is-running::before,
 .focus-hero.is-running::after {
   opacity: 0.72;
-}
-
-.focus-hero.is-break::before,
-.focus-hero.is-break::after {
-  border-color: var(--v2-break);
-}
-
-.focus-hero.is-break .pixel-status,
-.focus-hero.is-break .pixel-progress i.filled {
-  background-color: var(--v2-break);
-}
-
-.focus-hero.is-break .primary-action {
-  --btn-fill: var(--v2-break);
-}
-
-.focus-hero.is-break .hero-clock {
-  color: var(--v2-break);
 }
 
 .hero-top-row {
@@ -886,18 +878,14 @@ function handleDoneTask(taskId: string, event: MouseEvent) {
   width: 7px;
   height: 7px;
   flex-shrink: 0;
-  background: var(--v2-accent);
+  background: var(--active-color);
   border-radius: 1px;
   transition: transform 220ms cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 220ms ease;
 }
 
 .focus-hero.is-running .pixel-status {
   animation: pixel-heartbeat 1.8s steps(2, end) infinite;
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--v2-accent) 26%, transparent);
-}
-
-.focus-hero.is-break.is-running .pixel-status {
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--v2-break) 28%, transparent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--active-color) 26%, transparent);
 }
 
 @keyframes pixel-heartbeat {
@@ -1009,12 +997,9 @@ function handleDoneTask(taskId: string, event: MouseEvent) {
   color: var(--v2-ink);
 }
 
-.focus-hero.is-running .hero-time {
-  color: var(--v2-accent);
-}
-
+.focus-hero.is-running .hero-time,
 .focus-hero.is-break .hero-time {
-  color: var(--v2-break);
+  color: var(--active-color);
 }
 
 .hero-tomatoes {
@@ -1041,12 +1026,8 @@ function handleDoneTask(taskId: string, event: MouseEvent) {
   height: 100%;
   min-width: 0;
   border-radius: 999px;
-  background-color: var(--v2-accent);
+  background-color: var(--active-color);
   transition: width 360ms var(--pulse-ease-out, cubic-bezier(0.23, 1, 0.32, 1));
-}
-
-.focus-hero.is-break .bayer-progress-bar {
-  background-color: var(--v2-break);
 }
 
 .pixel-progress i {
@@ -1058,17 +1039,13 @@ function handleDoneTask(taskId: string, event: MouseEvent) {
 }
 
 .pixel-progress i.filled {
-  background: var(--v2-accent);
+  background: var(--active-color);
   box-shadow: inset 0 1px 0 color-mix(in srgb, #fff 24%, transparent);
 }
 
 .focus-hero.is-running .pixel-progress i.is-head {
-  background: var(--v2-accent);
+  background: var(--active-color);
   animation: pixel-cursor-blink 1.05s steps(2, end) infinite;
-}
-
-.focus-hero.is-break.is-running .pixel-progress i.is-head {
-  background: var(--v2-break);
 }
 
 @keyframes pixel-cursor-blink {
@@ -1125,7 +1102,7 @@ function handleDoneTask(taskId: string, event: MouseEvent) {
 }
 
 .hero-actions .primary-action {
-  --btn-fill: var(--v2-accent);
+  --btn-fill: var(--active-color);
   flex: 1;
   display: flex;
   align-items: center;

@@ -258,11 +258,19 @@ function toggleSource(source: string) {
   }
 }
 
-// ---- 邮箱通知 ----
+const resetFeedback = ref(false)
+let resetFeedbackTimer: ReturnType<typeof setTimeout> | undefined
 
 function resetAllSettings() {
   if (!window.confirm('恢复所有设置为默认？主题、透明度、显示模式、快捷键和标语都会重置。')) return
   resetSettings()
+  syncMottoDraft()
+  syncPanelWindowSize(true)
+  clearTimeout(resetFeedbackTimer)
+  resetFeedback.value = true
+  resetFeedbackTimer = setTimeout(() => {
+    resetFeedback.value = false
+  }, 2800)
 }
 
 // FlowIsle 机内自动更新：检查 Release、预览更新日志并一键下载热替换重启
@@ -532,6 +540,7 @@ onDeactivated(() => {
 
 onUnmounted(() => {
   commitSettings()
+  clearTimeout(resetFeedbackTimer)
   window.removeEventListener('pointerup', onWindowReleaseCommit, true)
   window.removeEventListener('pointercancel', onWindowReleaseCommit, true)
   window.removeEventListener('blur', onWindowReleaseCommit)
@@ -601,7 +610,7 @@ onUnmounted(() => {
 
       <div class="section-subtitle">玻璃质感<HintTip :text="activeGlassHint" /></div>
       <div
-        class="mode-toggle"
+        class="mode-toggle material-toggle"
         role="group"
         aria-label="面板玻璃质感"
         :style="{ '--seg-count': glassOptions.length, '--seg-index': Math.max(0, glassOptions.findIndex(o => o.id === settings.panelGlass)) }"
@@ -613,10 +622,28 @@ onUnmounted(() => {
           type="button"
           class="mode-btn"
           :class="{ active: settings.panelGlass === opt.id }"
+          :aria-pressed="settings.panelGlass === opt.id"
           @click="settings.panelGlass = opt.id"
           :title="opt.hint"
         >
-          {{ opt.label }}
+          <svg class="material-icon" width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden="true">
+            <g v-if="opt.id === 'frost'">
+              <rect x="1.5" y="2.5" width="11" height="9" rx="1.5" fill="currentColor" fill-opacity=".14" stroke="currentColor" />
+              <circle cx="4.5" cy="6" r=".7" fill="currentColor" />
+              <circle cx="7" cy="8.5" r=".7" fill="currentColor" />
+              <circle cx="9.5" cy="6" r=".7" fill="currentColor" />
+            </g>
+            <g v-else-if="opt.id === 'bright'" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round">
+              <path d="M4 2.5h8l-2 9H2z" fill="currentColor" fill-opacity=".1" />
+              <path d="m4 9 5-5" />
+              <path d="m6.5 9.5 2-2" opacity=".55" />
+            </g>
+            <g v-else>
+              <rect x="1.5" y="2.5" width="11" height="9" rx="1.5" fill="currentColor" fill-opacity=".65" stroke="currentColor" />
+              <path d="M3.5 9.5h7" stroke="currentColor" />
+            </g>
+          </svg>
+          <span>{{ opt.label }}</span>
         </button>
       </div>
 
@@ -1152,8 +1179,11 @@ onUnmounted(() => {
         <div class="update-copy">
           <span class="update-label"><HintTip label="恢复默认设置" text="主题、透明度、显示模式、快捷键与标语" /></span>
         </div>
-        <div class="setting-actions">
-          <button type="button" class="update-btn danger" @click="resetAllSettings">恢复默认设置</button>
+        <div class="setting-actions reset-actions">
+          <span role="status"><span v-if="resetFeedback" class="reset-feedback">已恢复全部默认设置</span></span>
+          <button type="button" class="update-btn danger" @click="resetAllSettings">
+            {{ resetFeedback ? '已恢复默认' : '恢复默认设置' }}
+          </button>
         </div>
       </div>
     </div>
@@ -1210,6 +1240,10 @@ onUnmounted(() => {
   scrollbar-gutter: stable;
   overscroll-behavior: contain;
   color: var(--v2-ink);
+}
+
+#app .panel-root .settings-page {
+  gap: 8px;
 }
 
 .settings-header {
@@ -1269,13 +1303,22 @@ onUnmounted(() => {
   flex-shrink: 0;
 }
 
-.section-subtitle {
-  font-size: 11px;
-  color: var(--v2-muted);
-  font-weight: 500;
-  letter-spacing: 0.5px;
-  margin-top: 10px;
-  margin-bottom: 6px;
+#app .panel-root .settings-page .settings-section {
+  padding-block: 10px;
+}
+
+#app .panel-root .settings-page .section-title {
+  display: flex;
+  line-height: 1.4;
+  margin-bottom: 5px;
+}
+
+#app .panel-root .settings-page .section-subtitle {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  line-height: 1.4;
+  margin: 6px 0 4px;
 }
 
 .mode-btn {
@@ -1289,6 +1332,19 @@ onUnmounted(() => {
 /* 分段控件 / 页签微反馈：hover 由全局负责，这里只补 120ms 按压回弹（不改既有像素步进配色） */
 #app .panel-root .settings-page .mode-btn {
   transition: color 130ms ease, transform 120ms ease;
+}
+
+#app .panel-root .settings-page .material-toggle .mode-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 0 4px;
+  white-space: nowrap;
+}
+
+.material-icon {
+  flex: none;
 }
 
 #app .panel-root .settings-tabs button {
@@ -1313,6 +1369,24 @@ onUnmounted(() => {
   align-items: center;
   gap: 8px;
   flex-shrink: 0;
+}
+
+.reset-actions {
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0;
+}
+
+.reset-feedback {
+  display: block;
+  margin-bottom: 4px;
+  padding: 2px 6px;
+  border: 1px solid color-mix(in srgb, var(--break-color) 32%, var(--v2-line));
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--break-color) 10%, var(--v2-surface));
+  color: var(--break-color);
+  font-size: 11px;
+  white-space: nowrap;
 }
 
 .update-toggle-row {
@@ -1833,11 +1907,10 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   gap: 8px;
-  margin-bottom: 8px;
 }
 
-.slider-row:last-child {
-  margin-bottom: 0;
+.slider-row + .slider-row {
+  margin-top: 4px;
 }
 
 .slider-label {
@@ -1850,17 +1923,15 @@ onUnmounted(() => {
   white-space: nowrap;
 }
 
-.opacity-hint {
-  margin: 0 0 6px;
-  font-size: 10.5px;
+#app .panel-root .settings-page .opacity-hint {
+  margin-top: 4px;
   line-height: 1.4;
-  color: var(--v2-muted);
 }
 
 /* 组内细分隔线：与区块内容左右边缘齐平，不外溢 */
 .group-divider {
   height: 0;
-  margin: 12px 0;
+  margin: 8px 0;
   border: 0;
   border-top: 1px solid var(--v2-line);
 }
@@ -2182,13 +2253,12 @@ onUnmounted(() => {
   margin-bottom: 6px;
 }
 
-.panel-size-subtitle {
+#app .panel-root .settings-page .panel-size-subtitle {
   margin-top: 0;
-  margin-bottom: 8px;
 }
 
 .panel-size-toggle {
-  margin-bottom: 12px;
+  margin-bottom: 6px;
 }
 
 .shortcut-quick-actions {

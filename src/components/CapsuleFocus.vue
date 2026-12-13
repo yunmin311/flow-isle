@@ -1,16 +1,17 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { useTimer } from '../composables/useTimer'
+import { useFocusStreakSync, useTimer } from '../composables/useTimer'
 import { useTasks } from '../composables/useTasks'
 import { useCompanion, resolveIslandCompanionSprite, installCompanionReactionListener } from '../composables/useCompanion'
 import { PIXEL_3X5, layoutPixelText } from '../utils/pixelFont'
 import CompanionEmote, { type CompanionEmoteKind } from './CompanionEmote.vue'
 
-const { displayTime, phase, activeTaskId, activeTaskTitle, activeSubtaskTitle, running, remaining } = useTimer()
+const { displayTime, phase, breakKind, phaseAccentColor, activeTaskId, activeTaskTitle, activeSubtaskTitle, running, remaining } = useTimer()
 const { tasks } = useTasks()
 const { selectedCompanion, activeReaction } = useCompanion()
 
 installCompanionReactionListener()
+useFocusStreakSync('main')
 
 const props = defineProps<{
   radioPlaying?: boolean
@@ -24,10 +25,6 @@ const resolvedTitle = computed(() => {
   if (activeSubtaskTitle.value) return activeSubtaskTitle.value
   return activeTaskTitle.value ?? activeTask.value?.title ?? null
 })
-
-const phaseColor = computed(() =>
-  phase.value === 'focus' ? 'var(--focus-color)' : 'var(--break-color)',
-)
 
 const companionSprite = computed(() =>
   resolveIslandCompanionSprite(
@@ -54,7 +51,11 @@ const pixelTime = computed(() => layoutPixelText(displayTime.value, PIXEL_3X5, p
 </script>
 
 <template>
-  <div class="capsule-focus">
+  <div
+    class="capsule-focus"
+    :data-break-kind="phase === 'break' ? breakKind : undefined"
+    :style="{ '--phase-accent': phaseAccentColor }"
+  >
     <div class="focus-companion" :class="{ 'is-reacting': Boolean(activeReaction) }">
       <img
         class="companion-pixel"
@@ -71,7 +72,6 @@ const pixelTime = computed(() => layoutPixelText(displayTime.value, PIXEL_3X5, p
       <span
         class="phase-pip"
         :class="{ 'is-running': running }"
-        :style="{ backgroundColor: phaseColor }"
         aria-hidden="true"
       />
     </div>
@@ -93,7 +93,6 @@ const pixelTime = computed(() => layoutPixelText(displayTime.value, PIXEL_3X5, p
         :height="pixelTime.height"
         :viewBox="`0 0 ${pixelTime.width} ${pixelTime.height}`"
         shape-rendering="crispEdges"
-        :style="{ '--pixel-color': phaseColor }"
         :aria-label="`剩余 ${displayTime}`"
       >
         <rect
@@ -181,6 +180,7 @@ const pixelTime = computed(() => layoutPixelText(displayTime.value, PIXEL_3X5, p
   bottom: -1px;
   width: 5px;
   height: 5px;
+  background-color: var(--phase-accent);
   transition: background-color 420ms ease;
 }
 
@@ -200,7 +200,7 @@ const pixelTime = computed(() => layoutPixelText(displayTime.value, PIXEL_3X5, p
 }
 
 .capsule-pixel-time rect {
-  fill: var(--pixel-color);
+  fill: var(--phase-accent);
   transition: fill 420ms ease;
 }
 
@@ -230,7 +230,7 @@ const pixelTime = computed(() => layoutPixelText(displayTime.value, PIXEL_3X5, p
 .wave-bar {
   width: calc(3px * var(--island-scale, 1));
   height: calc(12px * var(--island-scale, 1));
-  background: var(--focus-color);
+  background: var(--phase-accent);
   border-radius: 0;
   opacity: 0.82;
   animation: wave-bounce 1s steps(2, end) infinite;
@@ -261,5 +261,10 @@ const pixelTime = computed(() => layoutPixelText(displayTime.value, PIXEL_3X5, p
   .wave-bar {
     animation: none;
   }
+}
+
+/* The running ring is a sibling of the capsule content in Island.vue. */
+:global(.capsule-shell.ring-break .capsule-body:has(.capsule-focus[data-break-kind="long"]) > .progress-ring) {
+  --ring-color: var(--long-break-color, var(--break-color));
 }
 </style>

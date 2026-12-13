@@ -1,4 +1,5 @@
-import { ref, computed, watch, effectScope } from 'vue'
+import { ref, computed, watch, effectScope, onMounted, onUnmounted } from 'vue'
+import { emitTo, listen, type UnlistenFn } from '@tauri-apps/api/event'
 import { useSettings } from './useSettings'
 
 export type TimerPhase = 'focus' | 'break'
@@ -14,6 +15,7 @@ const focusStartedAt = ref<number | null>(null)
 const pendingNotification = ref<NotificationType>(null)
 const activeSubtaskId = ref<string | null>(null)
 const activeSubtaskTitle = ref<string | null>(null)
+const completedFocusStreak = ref(0)
 let intervalId: ReturnType<typeof setInterval> | null = null
 let phaseEndAtMs: number | null = null
 let accumulatedFocusMs = 0
@@ -101,6 +103,7 @@ function onPhaseDone() {
     ? Math.max(consumeFocusedSeconds(), totalDuration.value)
     : 0
   if (donePhase === 'focus') {
+    completedFocusStreak.value++
     onFocusEndedCallbacks.forEach(cb => cb({
       taskId: doneTaskId,
       taskTitle: activeTaskTitle.value,
@@ -156,6 +159,64 @@ function installDurationWatch() {
 const progress = computed(() => {
   return 1 - remaining.value / totalDuration.value
 })
+
+const breakKind = computed<'short' | 'long'>(() =>
+  phase.value === 'break' && (
+    totalDuration.value >= 15 * 60 ||
+    (completedFocusStreak.value > 0 && completedFocusStreak.value % 4 === 0)
+  ) ? 'long' : 'short',
+)
+
+const phaseAccentColor = computed(() => phase.value === 'focus'
+  ? 'var(--focus-color)'
+  : breakKind.value === 'long'
+    ? 'var(--long-break-color, var(--break-color))'
+    : 'var(--break-color)',
+)
+
+// The timer bridge already mirrors phase and duration. Sync only the additional streak.
+export function useFocusStreakSync(windowLabel: 'panel' | 'main') {
+  const streakEvent = 'focus-streak-update'
+  const requestEvent = 'focus-streak-request'
+  const publish = () => {
+    void emitTo('main', streakEvent, completedFocusStreak.value).catch(() => {})
+  }
+  let unlisten: UnlistenFn | undefined
+  let disposed = false
+
+  onMounted(async () => {
+    if (!('__TAURI_INTERNALS__' in window)) return
+    try {
+      const stopListening = windowLabel === 'panel'
+        ? await listen(requestEvent, publish)
+        : await listen<number>(streakEvent, ({ payload }) => {
+          completedFocusStreak.value = payload
+        })
+      if (disposed) {
+        stopListening()
+        return
+      }
+      unlisten = stopListening
+      if (windowLabel === 'panel') {
+        publish()
+      } else {
+        await emitTo('panel', requestEvent)
+      }
+    } catch {
+      // The other window can be unavailable during startup or shutdown.
+    }
+  })
+
+  if (windowLabel === 'panel') {
+    watch(completedFocusStreak, () => {
+      if (unlisten) publish()
+    })
+  }
+  onUnmounted(() => {
+    disposed = true
+    unlisten?.()
+  })
+}
 
 export function useTimer() {
   const { settings } = useSettings()
@@ -349,6 +410,8 @@ export function useTimer() {
 
   return {
     phase,
+    breakKind,
+    phaseAccentColor,
     remaining,
     totalDuration,
     running,

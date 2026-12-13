@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, onUnmounted, ref, watch } from 'vue'
 
 const props = withDefaults(
   defineProps<{
@@ -7,6 +7,7 @@ const props = withDefaults(
     target?: number
     active?: boolean
     phase?: 'focus' | 'break'
+    breakKind?: 'short' | 'long'
     size?: number
   }>(),
   {
@@ -53,6 +54,21 @@ const clampedTarget = computed(() => {
   return Number.isFinite(raw) ? Math.min(24, Math.max(1, Math.round(raw))) : 8
 })
 const safeCompleted = computed(() => Math.max(0, Math.floor(props.completed)))
+const harvestingIdx = ref(-1)
+const HARVEST_DURATION = 560
+let harvestTimer: ReturnType<typeof setTimeout> | undefined
+
+watch(safeCompleted, (next, prev) => {
+  clearTimeout(harvestTimer)
+  harvestingIdx.value = next > prev ? next - 1 : -1
+  if (next > prev) {
+    harvestTimer = setTimeout(() => {
+      harvestingIdx.value = -1
+    }, HARVEST_DURATION)
+  }
+})
+
+onUnmounted(() => clearTimeout(harvestTimer))
 
 const MAX_ICONS_PER_ROW = 12
 
@@ -107,7 +123,13 @@ const tooltipText = computed(() =>
         v-for="(state, idx) in row"
         :key="idx"
         class="tomato-slot"
-        :class="`is-${state}`"
+        :class="[
+          `is-${state}`,
+          {
+            'is-long-break': state === 'active-break' && breakKind === 'long',
+            'is-harvesting': harvestingIdx === rowIndex * rows[0]!.length + idx,
+          },
+        ]"
       >
         <svg
           class="tomato-svg"
@@ -170,7 +192,6 @@ const tooltipText = computed(() =>
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  transition: transform 160ms var(--pulse-ease-out, cubic-bezier(0.23, 1, 0.32, 1));
 }
 
 .tomato-svg {
@@ -194,7 +215,6 @@ const tooltipText = computed(() =>
   --t-shade: color-mix(in srgb, var(--t-body) 74%, #000000);
   --t-leaf: #79bc62;
   --t-leaf-dark: #457e40;
-  animation: tomato-ripen 2.2s steps(2, end) infinite;
 }
 
 /* Active break tomato (fresh sprout green) */
@@ -204,7 +224,15 @@ const tooltipText = computed(() =>
   --t-shade: color-mix(in srgb, var(--t-body) 74%, #000000);
   --t-leaf: #5ea35c;
   --t-leaf-dark: #376b3b;
-  animation: tomato-ripen 2.2s steps(2, end) infinite;
+}
+
+.is-active-break.is-long-break {
+  --t-body: var(--long-break-color, var(--break-color));
+}
+
+.is-harvesting {
+  transform-origin: center bottom;
+  animation: tomato-harvest 560ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 /* Unripe ghost silhouette */
@@ -231,14 +259,15 @@ const tooltipText = computed(() =>
   flex-shrink: 0;
 }
 
-@keyframes tomato-ripen {
-  0%, 100% { transform: translateY(0); opacity: 1; }
-  50% { transform: translateY(-1px); opacity: 0.84; }
+@keyframes tomato-harvest {
+  0%, 100% { transform: translateY(0) scale(1); }
+  28% { transform: translateY(-4px) scale(0.98, 1.04); }
+  60% { transform: translateY(0) scale(1.04, 0.94); }
+  82% { transform: translateY(0) scale(0.99, 1.01); }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .is-active-focus,
-  .is-active-break {
+  .is-harvesting {
     animation: none;
   }
 }

@@ -76,6 +76,8 @@ function onKeyup(event: KeyboardEvent) {
   --slider-thumb-transition: transform 120ms ease;
   flex: 1;
   min-width: 0;
+  display: block;
+  align-self: center;
   margin: 0;
   padding: 0;
   border: 0;

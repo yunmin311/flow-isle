@@ -24,6 +24,8 @@
   --v2-popover: #f6f2eb;
   --v2-shadow: rgba(44, 34, 24, 0.09);
   --v2-break: #567d62;
+  /* 长休息：低饱和矿石靛蓝，与 focus（暖强调色）/ break（苔绿）明确区分 */
+  --v2-long-break: #5a7b94;
   --v2-idle: #76675a;
   --v2-alert: #b5803d;
   --v2-danger: #b5524b;
@@ -203,7 +205,8 @@
 :root[data-color-mode="dark"] {
   --v2-ink: #eee6dc;
   --v2-secondary: #ada093;
-  --v2-muted: #7d7166;
+  /* 辅助文字在深色壳体上提亮到 AA（≈4.7:1），避免脚注发灰发糊 */
+  --v2-muted: #968b80;
   --v2-shell: #1c1815;
   --v2-surface-rgb: 39, 34, 30;
   --v2-glow: rgba(207, 142, 109, 0.15);
@@ -215,6 +218,8 @@
   --v2-popover: #2d2722;
   --v2-shadow: rgba(0, 0, 0, 0.34);
   --v2-break: #80ad8c;
+  /* 长休息：深色壳体上提亮一档的矿石靛蓝，保证在炭底上可读 */
+  --v2-long-break: #86a9c4;
   --v2-idle: #9c8d7f;
   --v2-alert: #d4a366;
   --v2-danger: #d47b74;
@@ -381,6 +386,7 @@
 
   --focus-color: var(--v2-accent);
   --break-color: var(--v2-break);
+  --long-break-color: var(--v2-long-break);
   --idle-color: var(--v2-idle);
   --alert-color: var(--v2-alert);
 
@@ -391,13 +397,17 @@
     radial-gradient(120% 62% at 88% -8%, var(--v2-ambient), transparent 64%),
     radial-gradient(90% 50% at 10% 106%, var(--v2-ambient), transparent 62%);
   --panel-shell-border: color-mix(in srgb, var(--v2-ink) 10%, transparent);
+  /* 边光：顶端更利落的镜面发丝线（0–4% 收得很紧）→ 中段映色 → 末段回收，
+     配合壳体内侧暗斜面，玻璃有厚度而非一层薄膜 */
   --glass-rim-gradient: linear-gradient(
     138deg,
-    rgba(255, 255, 255, 0.98) 0%,
-    rgba(255, 255, 255, 0.46) 21%,
-    color-mix(in srgb, var(--v2-accent) 22%, rgba(255, 255, 255, 0.14)) 52%,
-    rgba(255, 255, 255, 0.12) 78%,
-    rgba(255, 255, 255, 0.56) 100%
+    rgba(255, 255, 255, 1) 0%,
+    rgba(255, 255, 255, 0.88) 4%,
+    rgba(255, 255, 255, 0.6) 10%,
+    rgba(255, 255, 255, 0.3) 24%,
+    color-mix(in srgb, var(--v2-accent) 20%, rgba(255, 255, 255, 0.12)) 52%,
+    rgba(255, 255, 255, 0.1) 78%,
+    rgba(255, 255, 255, 0.5) 100%
   );
   --glass-rim-opacity: 0.76;
   --glass-card-bg: color-mix(in srgb, rgb(var(--v2-surface-rgb)) 66%, transparent);
@@ -410,12 +420,17 @@
     inset 0 1px 0 rgba(255, 255, 255, 0.72),
     0 6px 18px -6px var(--v2-shadow);
   --panel-shell-edge:
-    inset 0 1px 0 rgba(255, 255, 255, 0.72),
-    inset 1px 0 0 rgba(255, 255, 255, 0.24),
-    inset 0 -1px 0 color-mix(in srgb, var(--v2-ink) 6%, transparent);
+    inset 0 1px 0 rgba(255, 255, 255, 0.92),
+    inset 0 2px 0 rgba(255, 255, 255, 0.26),
+    inset 0 3px 0 rgba(255, 255, 255, 0.08),
+    inset 1px 0 0 rgba(255, 255, 255, 0.32),
+    inset -1px 0 0 color-mix(in srgb, var(--v2-ink) 5.5%, transparent),
+    inset -2px 0 0 color-mix(in srgb, var(--v2-ink) 2%, transparent),
+    inset 0 -1px 0 color-mix(in srgb, var(--v2-ink) 10%, transparent),
+    inset 0 -2px 0 color-mix(in srgb, var(--v2-ink) 4%, transparent);
   --island-shell-edge:
-    inset 0 1px 0 rgba(255, 255, 255, 0.58),
-    inset 0 -1px 0 color-mix(in srgb, var(--v2-ink) 7%, transparent);
+    inset 0 1px 0 rgba(255, 255, 255, 0.66),
+    inset 0 -1px 0 color-mix(in srgb, var(--v2-ink) 8%, transparent);
   --panel-sheen-bg:
     linear-gradient(155deg, rgba(255, 255, 255, 0.35) 0%, rgba(255, 255, 255, 0.06) 14%, rgba(255, 255, 255, 0) 32%);
   --panel-vignette-bg: none;
@@ -480,11 +495,13 @@
   --panel-shell-border: color-mix(in srgb, var(--v2-ink) 13%, transparent);
   --glass-rim-gradient: linear-gradient(
     138deg,
-    rgba(255, 255, 255, 0.40) 0%,
-    rgba(255, 255, 255, 0.12) 23%,
-    color-mix(in srgb, var(--v2-accent) 26%, rgba(255, 255, 255, 0.04)) 55%,
-    rgba(255, 255, 255, 0.04) 78%,
-    rgba(255, 255, 255, 0.16) 100%
+    rgba(255, 255, 255, 0.52) 0%,
+    rgba(255, 255, 255, 0.24) 4%,
+    rgba(255, 255, 255, 0.1) 12%,
+    rgba(255, 255, 255, 0.06) 24%,
+    color-mix(in srgb, var(--v2-accent) 24%, rgba(255, 255, 255, 0.04)) 55%,
+    rgba(255, 255, 255, 0.03) 78%,
+    rgba(255, 255, 255, 0.14) 100%
   );
   --glass-rim-opacity: 0.92;
   --glass-card-bg: color-mix(in srgb, rgb(var(--v2-surface-rgb)) 56%, transparent);
@@ -497,12 +514,17 @@
     inset 0 1px 0 rgba(255, 255, 255, 0.16),
     0 8px 22px -8px rgba(0, 0, 0, 0.48);
   --panel-shell-edge:
-    inset 0 1px 0 rgba(255, 255, 255, 0.22),
-    inset 1px 0 0 rgba(255, 255, 255, 0.06),
-    inset 0 -1px 0 rgba(0, 0, 0, 0.42);
+    inset 0 1px 0 rgba(255, 255, 255, 0.3),
+    inset 0 2px 0 rgba(255, 255, 255, 0.06),
+    inset 0 3px 0 rgba(255, 255, 255, 0.02),
+    inset 1px 0 0 rgba(255, 255, 255, 0.08),
+    inset -1px 0 0 rgba(0, 0, 0, 0.32),
+    inset -2px 0 0 rgba(0, 0, 0, 0.12),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.48),
+    inset 0 -2px 0 rgba(0, 0, 0, 0.2);
   --island-shell-edge:
-    inset 0 1px 0 rgba(255, 255, 255, 0.16),
-    inset 0 -1px 0 rgba(0, 0, 0, 0.42);
+    inset 0 1px 0 rgba(255, 255, 255, 0.18),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.44);
   --panel-sheen-bg:
     linear-gradient(155deg, rgba(255, 255, 255, 0.075) 0%, rgba(255, 255, 255, 0.015) 14%, rgba(255, 255, 255, 0) 32%);
   --panel-vignette-bg: none;
@@ -530,16 +552,28 @@
   --glass-refract-saturate: 1.12;
   --panel-shell-border: color-mix(in srgb, var(--v2-ink) 10.5%, transparent);
   --panel-shell-edge:
-    inset 0 1px 0 rgba(255, 255, 255, 0.72),
-    inset 0 -1px 0 color-mix(in srgb, var(--v2-ink) 5%, transparent);
+    inset 0 1px 0 rgba(255, 255, 255, 0.88),
+    inset 0 2px 0 rgba(255, 255, 255, 0.22),
+    inset 0 3px 0 rgba(255, 255, 255, 0.07),
+    inset 1px 0 0 rgba(255, 255, 255, 0.28),
+    inset -1px 0 0 color-mix(in srgb, var(--v2-ink) 5%, transparent),
+    inset -2px 0 0 color-mix(in srgb, var(--v2-ink) 2%, transparent),
+    inset 0 -1px 0 color-mix(in srgb, var(--v2-ink) 9%, transparent),
+    inset 0 -2px 0 color-mix(in srgb, var(--v2-ink) 3.5%, transparent);
 }
 :root[data-color-mode="dark"][data-panel-glass="frost"] {
   --surface-alpha: 0.78;
   --v2-specular: rgba(255, 255, 255, 0.095);
   --panel-shell-border: color-mix(in srgb, var(--v2-ink) 12%, transparent);
   --panel-shell-edge:
-    inset 0 1px 0 rgba(255, 255, 255, 0.20),
-    inset 0 -1px 0 rgba(0, 0, 0, 0.38);
+    inset 0 1px 0 rgba(255, 255, 255, 0.28),
+    inset 0 2px 0 rgba(255, 255, 255, 0.055),
+    inset 0 3px 0 rgba(255, 255, 255, 0.02),
+    inset 1px 0 0 rgba(255, 255, 255, 0.07),
+    inset -1px 0 0 rgba(0, 0, 0, 0.3),
+    inset -2px 0 0 rgba(0, 0, 0, 0.11),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.44),
+    inset 0 -2px 0 rgba(0, 0, 0, 0.18);
 }
 
 /* ② 液态琉璃 bright：布白式高通透光学琉璃，方向强边光 + 轻折光内边 + 边缘映色，零颗粒噪点 */
@@ -555,9 +589,13 @@
   --glass-card-bg: color-mix(in srgb, rgb(var(--v2-surface-rgb)) 48%, transparent);
   --panel-shell-border: color-mix(in srgb, var(--v2-ink) 11%, transparent);
   --panel-shell-edge:
-    inset 0 1px 0 rgba(255, 255, 255, 0.84),
+    inset 0 1px 0 rgba(255, 255, 255, 0.94),
+    inset 0 2px 0 rgba(255, 255, 255, 0.28),
+    inset 0 3px 0 rgba(255, 255, 255, 0.09),
     inset 0 0 0 1px rgba(255, 255, 255, 0.28),
-    inset 0 -1px 0 color-mix(in srgb, var(--v2-accent) 14%, transparent);
+    inset -1px 0 0 color-mix(in srgb, var(--v2-ink) 5.5%, transparent),
+    inset 0 -1px 0 color-mix(in srgb, var(--v2-accent) 14%, transparent),
+    inset 0 -2px 0 color-mix(in srgb, var(--v2-ink) 4%, transparent);
   --island-shell-edge:
     inset 0 1px 0 rgba(255, 255, 255, 0.78),
     inset 0 0 0 1px rgba(255, 255, 255, 0.22),
@@ -570,9 +608,13 @@
   --glass-card-bg: color-mix(in srgb, rgb(var(--v2-surface-rgb)) 42%, transparent);
   --panel-shell-border: color-mix(in srgb, var(--v2-ink) 16%, transparent);
   --panel-shell-edge:
-    inset 0 1px 0 rgba(255, 255, 255, 0.24),
+    inset 0 1px 0 rgba(255, 255, 255, 0.32),
+    inset 0 2px 0 rgba(255, 255, 255, 0.06),
+    inset 0 3px 0 rgba(255, 255, 255, 0.02),
     inset 0 0 0 1px rgba(255, 255, 255, 0.08),
-    inset 0 -1px 0 rgba(0, 0, 0, 0.44);
+    inset -1px 0 0 rgba(0, 0, 0, 0.32),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.48),
+    inset 0 -2px 0 rgba(0, 0, 0, 0.2);
   --island-shell-edge:
     inset 0 1px 0 rgba(255, 255, 255, 0.22),
     inset 0 0 0 1px rgba(255, 255, 255, 0.07),
@@ -590,8 +632,14 @@
   --glass-refract-saturate: 1.04;
   --panel-shell-border: color-mix(in srgb, var(--v2-ink) 11.5%, transparent);
   --panel-shell-edge:
-    inset 0 1px 0 rgba(255, 255, 255, 0.3),
-    inset 0 -1px 0 color-mix(in srgb, var(--v2-ink) 6%, transparent);
+    inset 0 1px 0 rgba(255, 255, 255, 0.4),
+    inset 0 2px 0 rgba(255, 255, 255, 0.11),
+    inset 0 3px 0 rgba(255, 255, 255, 0.04),
+    inset 1px 0 0 rgba(255, 255, 255, 0.16),
+    inset -1px 0 0 color-mix(in srgb, var(--v2-ink) 5.5%, transparent),
+    inset -2px 0 0 color-mix(in srgb, var(--v2-ink) 2%, transparent),
+    inset 0 -1px 0 color-mix(in srgb, var(--v2-ink) 9%, transparent),
+    inset 0 -2px 0 color-mix(in srgb, var(--v2-ink) 3.5%, transparent);
   --island-shell-edge:
     inset 0 1px 0 rgba(255, 255, 255, 0.28),
     inset 0 -1px 0 color-mix(in srgb, var(--v2-ink) 8%, transparent);
@@ -601,8 +649,14 @@
   --v2-specular: rgba(255, 255, 255, 0.06);
   --panel-shell-border: color-mix(in srgb, var(--v2-ink) 10%, transparent);
   --panel-shell-edge:
-    inset 0 1px 0 rgba(255, 255, 255, 0.065),
-    inset 0 -1px 0 rgba(0, 0, 0, 0.44);
+    inset 0 1px 0 rgba(255, 255, 255, 0.1),
+    inset 0 2px 0 rgba(255, 255, 255, 0.025),
+    inset 0 3px 0 rgba(255, 255, 255, 0.01),
+    inset 1px 0 0 rgba(255, 255, 255, 0.035),
+    inset -1px 0 0 rgba(0, 0, 0, 0.32),
+    inset -2px 0 0 rgba(0, 0, 0, 0.12),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.48),
+    inset 0 -2px 0 rgba(0, 0, 0, 0.2);
   --island-shell-edge:
     inset 0 1px 0 rgba(255, 255, 255, 0.07),
     inset 0 -1px 0 rgba(0, 0, 0, 0.46);
@@ -630,17 +684,28 @@
 
   --card-bg: var(--glass-card-bg);
   --card-border: color-mix(in srgb, var(--v2-ink) 9%, transparent);
-  --card-catchlight: rgba(255, 255, 255, 0.72);
-  --card-hairline: inset 0 1px 0 var(--card-catchlight);
+  --card-catchlight: rgba(255, 255, 255, 0.78);
+  /* 卡片：顶部发丝亮线（1px 实 + 2px 衰减）+ 左亮右暗/底暗的极淡内斜面，
+     卡片有“压进去的厚度”而不需要第二层模糊 */
+  --card-hairline:
+    inset 0 1px 0 var(--card-catchlight),
+    inset 0 2px 0 color-mix(in srgb, var(--card-catchlight) 26%, transparent),
+    inset 1px 0 0 color-mix(in srgb, var(--card-catchlight) 32%, transparent),
+    inset -1px 0 0 color-mix(in srgb, var(--v2-ink) 3.5%, transparent),
+    inset 0 -1px 0 color-mix(in srgb, var(--v2-ink) 6%, transparent),
+    inset 0 -2px 0 color-mix(in srgb, var(--v2-ink) 2%, transparent);
   --card-hover-border: color-mix(in srgb, var(--v2-accent) 24%, var(--card-border));
   --card-hover-hairline: inset 0 1px 0 var(--active-catchlight);
 
   --active-surface-bg: color-mix(in srgb, var(--v2-accent) 12%, var(--v2-surface));
   --active-border: color-mix(in srgb, var(--v2-accent) 62%, var(--v2-line));
-  --active-catchlight: rgba(255, 255, 255, 0.88);
+  --active-catchlight: rgba(255, 255, 255, 0.92);
   --active-edge-highlight:
     inset 0 1px 0 var(--active-catchlight),
-    inset 0 -1px 0 color-mix(in srgb, var(--v2-ink) 8%, transparent);
+    inset 0 2px 0 color-mix(in srgb, var(--active-catchlight) 34%, transparent),
+    inset 1px 0 0 color-mix(in srgb, var(--active-catchlight) 38%, transparent),
+    inset 0 -1px 0 color-mix(in srgb, var(--v2-ink) 11%, transparent),
+    inset 0 -2px 0 color-mix(in srgb, var(--v2-ink) 4%, transparent);
   --active-fill-border: color-mix(in srgb, var(--v2-accent) 76%, var(--v2-ink));
   --active-fill-catchlight: rgba(255, 255, 255, 0.40);
   --active-fill-highlight:
@@ -660,8 +725,8 @@
      --pixel-outline-dark  → 深色精灵（如深色玻璃上的剪影）用，提一圈极淡的亮边。
      用法：filter: var(--pixel-outline-light)。
      --pixel-outline 是当前明暗模式下“最常见的那一类精灵”的默认值。 */
-  --pixel-outline-light: drop-shadow(0 1px 0 rgba(30, 24, 18, 0.28));
-  --pixel-outline-dark: drop-shadow(0 1px 0 rgba(255, 255, 255, 0.22));
+  --pixel-outline-light: drop-shadow(0 1px 0 rgba(30, 24, 18, 0.34));
+  --pixel-outline-dark: drop-shadow(0 1px 0 rgba(255, 255, 255, 0.26));
   --pixel-outline: var(--pixel-outline-light);
 }
 
@@ -669,12 +734,22 @@
 :root[data-color-mode="dark"][data-theme-id] {
   --card-border: color-mix(in srgb, var(--v2-ink) 11%, transparent);
   --card-catchlight: rgba(255, 255, 255, 0.18);
+  /* 深色：暗斜面改用纯黑，避免 ink（浅色）在深色壳体上把底边“提亮” */
+  --card-hairline:
+    inset 0 1px 0 var(--card-catchlight),
+    inset 0 2px 0 color-mix(in srgb, var(--card-catchlight) 30%, transparent),
+    inset 1px 0 0 color-mix(in srgb, var(--card-catchlight) 36%, transparent),
+    inset -1px 0 0 rgba(0, 0, 0, 0.2),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.3),
+    inset 0 -2px 0 rgba(0, 0, 0, 0.12);
   --active-surface-bg: color-mix(in srgb, var(--v2-accent) 16%, var(--v2-surface));
   --active-border: color-mix(in srgb, var(--v2-accent) 58%, var(--v2-line));
   --active-catchlight: rgba(255, 255, 255, 0.33);
   --active-edge-highlight:
     inset 0 1px 0 var(--active-catchlight),
-    inset 0 -1px 0 rgba(0, 0, 0, 0.24);
+    inset 0 2px 0 color-mix(in srgb, var(--active-catchlight) 30%, transparent),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.26),
+    inset 0 -2px 0 rgba(0, 0, 0, 0.1);
   --active-fill-catchlight: rgba(255, 255, 255, 0.28);
   --modal-catchlight: rgba(255, 255, 255, 0.22);
   --reading-surface-border: color-mix(in srgb, var(--v2-ink) 10%, transparent);

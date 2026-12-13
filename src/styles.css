@@ -123,8 +123,11 @@ textarea:focus-visible,
 #app .panel-root {
   --bento-inset: 12px;
   --bento-content-inset: calc(var(--bento-inset) + 1px);
+  /* 分割线起止与卡片内容共用同一内缩，340 / 420 两档宽度下左右边缘都齐平 */
+  --divider-inset: var(--bento-inset);
+  --row-line-height: 1.4;
   --empty-copy-line-height: 1.5;
-  --panel-touch-duration: 150ms;
+  --panel-touch-duration: 130ms;
   --panel-switch-duration: 140ms;
   --panel-touch-ease: cubic-bezier(0.22, 1, 0.36, 1);
   --panel-focus-ring: color-mix(in srgb, var(--v2-accent) 78%, var(--v2-ink));

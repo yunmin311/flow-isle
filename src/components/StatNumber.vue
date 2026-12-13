@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, onUnmounted, ref, watch } from 'vue'
 
 const props = withDefaults(defineProps<{ value: number | string; unit?: string; size?: number; inline?: boolean }>(), {
   unit: '',
@@ -8,6 +8,21 @@ const props = withDefaults(defineProps<{ value: number | string; unit?: string; 
 })
 
 const formattedValue = computed(() => String(props.value))
+const changeKey = ref(0)
+const numberChanging = ref(false)
+const CHANGE_DURATION = 150
+let changeTimer: ReturnType<typeof setTimeout> | undefined
+
+watch(formattedValue, () => {
+  clearTimeout(changeTimer)
+  changeKey.value++
+  numberChanging.value = true
+  changeTimer = setTimeout(() => {
+    numberChanging.value = false
+  }, CHANGE_DURATION)
+})
+
+onUnmounted(() => clearTimeout(changeTimer))
 
 // 小号读数改用清晰等宽无衬线数字（不再强行用 3×5 像素格导致笔画跳脱）；
 // 大号倒计时仍由 PixelTime 保留规范像素风格。
@@ -28,7 +43,7 @@ const fontSizePx = computed(() => {
     :aria-label="formattedValue + unit"
   >
     <span class="number-content">
-      <span class="stat-digits">{{ formattedValue }}</span>
+      <span :key="changeKey" class="stat-digits" :class="{ 'is-changing': numberChanging }">{{ formattedValue }}</span>
       <span v-if="unit" class="number-unit">{{ unit }}</span>
     </span>
   </span>
@@ -64,6 +79,21 @@ const fontSizePx = computed(() => {
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.02em;
   line-height: 1.15;
+}
+
+.stat-digits.is-changing {
+  animation: stat-number-change 150ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes stat-number-change {
+  from { opacity: 0.55; transform: translateY(2px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .stat-digits.is-changing {
+    animation: none;
+  }
 }
 
 .number-unit {
