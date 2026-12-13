@@ -2,6 +2,7 @@
 import { computed, ref, watch, nextTick, onMounted, onUnmounted, onActivated, onDeactivated } from 'vue'
 import PixelSlider from '../components/PixelSlider.vue'
 import { invoke } from '@tauri-apps/api/core'
+import { getVersion } from '@tauri-apps/api/app'
 import {
   useSettings,
   updateSettingsLive,
@@ -308,6 +309,7 @@ watch(
 
 const showAbout = ref(false)
 const isRecording = ref(false)
+const appVersion = ref(__APP_VERSION__)
 
 // 滑杆拖动期间仅预览内存态，松手/失焦/离开设置页时统一落盘，绝不阻塞显示方式等非滑杆开关
 type LiveSliderKey = 'islandOpacity' | 'panelOpacity' | 'islandScale' | 'panelWidth' | 'panelHeight'
@@ -322,6 +324,12 @@ const sliderPatches: Record<LiveSliderKey, (value: number) => Partial<Settings>>
 
 function onSliderInput(key: LiveSliderKey, value: number) {
   updateSettingsLive(sliderPatches[key](value))
+}
+
+function stepDailyTarget(delta: number) {
+  const current = settings.value.dailyPomodoroTarget
+  const base = Number.isFinite(current) ? current : 8
+  settings.value.dailyPomodoroTarget = Math.min(24, Math.max(1, Math.round(base) + delta))
 }
 
 function onWindowReleaseCommit() {
@@ -503,6 +511,9 @@ onMounted(() => {
   window.addEventListener('pointercancel', onWindowReleaseCommit, true)
   window.addEventListener('blur', onWindowReleaseCommit)
   syncMottoDraft()
+  void getVersion()
+    .then(version => { if (version) appVersion.value = version })
+    .catch(() => {})
   if (settings.value.autoCheckUpdates) {
     void checkForkUpdate(false)
   }
@@ -538,7 +549,7 @@ onUnmounted(() => {
           <path d="M10 9.25v4.25" />
           <circle cx="10" cy="6.5" r="0.85" fill="currentColor" stroke="none" />
         </svg>
-        <span>v3.0.0 · 关于</span>
+        <span>v{{ appVersion }} · 关于</span>
       </button>
     </div>
 
@@ -956,6 +967,8 @@ onUnmounted(() => {
         <span class="opacity-value"><StatNumber :value="Math.round(settings.panelOpacity * 100)" unit="%" :size="16" inline /></span>
       </div>
       <div class="opacity-hint">20% = 极透轻玻璃，100% = 完全实心不透底</div>
+      <div class="group-divider" role="separator" aria-hidden="true"></div>
+
       <div class="slider-row">
         <label class="slider-label">灵动岛大小</label>
         <PixelSlider
@@ -969,6 +982,8 @@ onUnmounted(() => {
         />
         <span class="opacity-value"><StatNumber :value="Math.round(settings.islandScale * 100)" unit="%" :size="16" inline /></span>
       </div>
+
+      <div class="group-divider" role="separator" aria-hidden="true"></div>
 
       <div class="section-subtitle panel-size-subtitle">面板尺寸<HintTip text="自由切换紧凑 / 标准 / 宽适，或微调面板宽高，调整后立即生效并居中对齐灵动岛" /></div>
       <div
@@ -1001,7 +1016,7 @@ onUnmounted(() => {
           @input="onSliderInput('panelWidth', $event); syncPanelWindowSize(false)"
           @commit="syncPanelWindowSize(true); commitSettings()"
         />
-        <span class="opacity-value"><StatNumber :value="settings.panelWidth" :size="16" inline /></span>
+        <span class="opacity-value"><StatNumber :value="settings.panelWidth" unit="px" :size="16" inline /></span>
       </div>
       <div class="slider-row">
         <label class="slider-label">面板高度</label>
@@ -1014,7 +1029,7 @@ onUnmounted(() => {
           @input="onSliderInput('panelHeight', $event); syncPanelWindowSize(false)"
           @commit="syncPanelWindowSize(true); commitSettings()"
         />
-        <span class="opacity-value"><StatNumber :value="settings.panelHeight" :size="16" inline /></span>
+        <span class="opacity-value"><StatNumber :value="settings.panelHeight" unit="px" :size="16" inline /></span>
       </div>
     </div>
 
@@ -1052,6 +1067,29 @@ onUnmounted(() => {
             <button class="stepper-btn" @click="triggerPixelBurstFromEvent($event, 'break', 4); settings.breakDuration = Math.min(30, settings.breakDuration + 1)">+</button>
           </div>
           <span class="duration-unit">分</span>
+        </div>
+      </div>
+      <div class="duration-grid daily-target-grid">
+        <div class="duration-cell">
+          <label class="duration-label">每日番茄目标</label>
+          <div class="stepper">
+            <button
+              type="button"
+              class="stepper-btn"
+              aria-label="减少每日番茄目标"
+              :disabled="settings.dailyPomodoroTarget <= 1"
+              @click="stepDailyTarget(-1)"
+            >−</button>
+            <span class="stepper-value"><StatNumber :value="settings.dailyPomodoroTarget" :size="16" class="stepper-pixel-num" /></span>
+            <button
+              type="button"
+              class="stepper-btn"
+              aria-label="增加每日番茄目标"
+              :disabled="settings.dailyPomodoroTarget >= 24"
+              @click="stepDailyTarget(1)"
+            >+</button>
+          </div>
+          <span class="duration-unit">颗</span>
         </div>
       </div>
     </div>
@@ -1246,6 +1284,20 @@ onUnmounted(() => {
   height: 28px;
   cursor: pointer;
   white-space: nowrap;
+}
+
+/* 分段控件 / 页签微反馈：hover 由全局负责，这里只补 120ms 按压回弹（不改既有像素步进配色） */
+#app .panel-root .settings-page .mode-btn {
+  transition: color 130ms ease, transform 120ms ease;
+}
+
+#app .panel-root .settings-tabs button {
+  transition: color 130ms steps(3, end), transform 120ms ease;
+}
+
+#app .panel-root .settings-page .mode-btn:active,
+#app .panel-root .settings-tabs button:active {
+  transform: scale(0.97);
 }
 
 /* 更新 */
@@ -1795,6 +1847,7 @@ onUnmounted(() => {
   color: var(--v2-ink);
   width: 100px;
   flex-shrink: 0;
+  white-space: nowrap;
 }
 
 .opacity-hint {
@@ -1804,13 +1857,46 @@ onUnmounted(() => {
   color: var(--v2-muted);
 }
 
+/* 组内细分隔线：与区块内容左右边缘齐平，不外溢 */
+.group-divider {
+  height: 0;
+  margin: 12px 0;
+  border: 0;
+  border-top: 1px solid var(--v2-line);
+}
+
 .opacity-value {
   display: inline-flex;
-  align-items: center;
+  align-items: baseline;
   justify-content: flex-end;
   color: var(--v2-secondary);
-  min-width: 44px;
+  min-width: 48px;
   flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 单位占固定宽度，百分比与像素读数的数字列才能上下对齐 */
+.opacity-value :deep(.number-unit) {
+  min-width: 13px;
+  text-align: left;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #app .panel-root .settings-page .mode-btn,
+  #app .panel-root .settings-tabs button {
+    transition: none;
+  }
+
+  #app .panel-root .settings-page .mode-btn:active,
+  #app .panel-root .settings-tabs button:active {
+    transform: none;
+  }
+}
+
+@media (max-width: 349px) {
+  .slider-label {
+    width: 88px;
+  }
 }
 
 /* 番茄钟 */
@@ -1894,6 +1980,17 @@ onUnmounted(() => {
 .duration-unit {
   font-size: 11px;
   color: var(--v2-muted);
+}
+
+.daily-target-grid {
+  grid-template-columns: minmax(0, 1fr);
+  margin-top: 10px;
+}
+
+.stepper-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+  transform: none;
 }
 
 /* 快捷操作 */
@@ -2086,7 +2183,7 @@ onUnmounted(() => {
 }
 
 .panel-size-subtitle {
-  margin-top: 14px;
+  margin-top: 0;
   margin-bottom: 8px;
 }
 

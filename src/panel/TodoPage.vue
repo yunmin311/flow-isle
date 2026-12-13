@@ -8,6 +8,7 @@ import TaskGroupDialog from './TaskGroupDialog.vue'
 import CalendarDatePicker from './CalendarDatePicker.vue'
 import RepeatPicker from './RepeatPicker.vue'
 import PixelIcon from '../components/PixelIcon.vue'
+import PixelTomatoBadge from '../components/PixelTomatoBadge.vue'
 import StatNumber from '../components/StatNumber.vue'
 import { triggerPixelBurstFromEvent, triggerPixelBurstAtElement, triggerPixelDissolveAtElement } from '../utils/pixelSpark'
 import { triggerCompanionReaction } from '../composables/useCompanion'
@@ -359,18 +360,18 @@ function handleStartSubtask(task: Task, subtaskId: string) {
   }
 }
 
-function handleToggleComplete(taskId: string, event?: MouseEvent) {
+function handleToggleComplete(taskId: string, event: MouseEvent) {
   const targetTask = tasks.value.find(t => t.id === taskId)
   const wasDone = targetTask ? isTaskDoneOnDate(targetTask, todayString.value) : false
   if (activeTaskId.value === taskId) {
     abandon()
   }
-  if (!wasDone) {
-    dissolveTasksById([taskId], 'break')
-  }
   toggleComplete(taskId)
-  if (!wasDone) {
-    triggerPixelBurstFromEvent(event, 'accent', 8)
+  if (targetTask && !wasDone && isTaskDoneOnDate(targetTask, todayString.value)) {
+    const checkbox = event.currentTarget
+    if (checkbox instanceof HTMLButtonElement && window.matchMedia('(prefers-reduced-motion: no-preference)').matches) {
+      checkbox.dataset.completing = ''
+    }
     triggerCompanionReaction('task-done')
   }
 }
@@ -381,6 +382,49 @@ function handleDoneTimer(event?: MouseEvent) {
   incrementPomodoro(activeTaskId.value)
   abandon()
 }
+
+// --- Today all-done sunset (one-shot per day) ---
+const SUNSET_SEEN_KEY = 'flowisle:today-sunset-seen'
+
+function isTodayScoped(task: Task): boolean {
+  if (task.repeat === 'daily') return !isRepeatEnded(task) && (!task.repeatStart || task.repeatStart <= todayStr.value)
+  return task.dueDate === todayStr.value
+}
+
+const todayRemainingCount = computed(() => todayTasks.value.filter(t => !isDoneToday(t)).length)
+const todayDoneCount = computed(() =>
+  tasks.value.filter(t => isTaskDoneOnDate(t, todayStr.value) && isTodayScoped(t)).length,
+)
+
+const showTodaySunset = computed(() =>
+  activeTab.value === 'today' &&
+  !(props.searchQuery ?? '').trim() &&
+  todayRemainingCount.value === 0 &&
+  todayDoneCount.value > 0,
+)
+
+const sunsetSetting = ref(false)
+let sunsetChecked = false
+
+function syncSunsetPlayback() {
+  if (!showTodaySunset.value || sunsetChecked) return
+  sunsetChecked = true
+  let seen = false
+  try {
+    seen = localStorage.getItem(SUNSET_SEEN_KEY) === todayStr.value
+  } catch {
+    seen = false
+  }
+  if (seen) return
+  sunsetSetting.value = true
+  try {
+    localStorage.setItem(SUNSET_SEEN_KEY, todayStr.value)
+  } catch {
+    /* storage unavailable: still play once this session */
+  }
+}
+
+watch(showTodaySunset, syncSunsetPlayback, { immediate: true })
 
 // --- Search ---
 function taskMatchesQuery(task: Task, query: string): boolean {
@@ -850,16 +894,35 @@ onBeforeUnmount(() => {
     </div>
 
     <!-- Task list -->
-    <div class="task-list">
-      <div v-if="displayTasks.length === 0 && displayCompleted.length === 0" class="empty-state">
-        <svg v-if="searchQuery" width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="var(--v2-muted)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-          <circle cx="11" cy="11" r="7"/>
-          <line x1="21" y1="21" x2="16.65" y2="16.65"/>
-        </svg>
-        <svg v-else width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="var(--v2-muted)" stroke-width="1.5">
-          <path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>
-        </svg>
-        <span>{{ searchQuery ? '没有匹配的任务' : '暂无任务' }}</span>
+    <TransitionGroup name="task-complete" tag="div" class="task-list">
+      <!-- Today all done: calm one-shot pixel sunset -->
+      <div v-if="showTodaySunset" key="sunset" class="today-sunset">
+        <div class="sunset-scene" :class="{ 'is-setting': sunsetSetting }" aria-hidden="true">
+          <svg class="sunset-svg" width="192" height="40" viewBox="0 0 96 20" shape-rendering="crispEdges">
+            <rect class="sunset-sky" x="0" y="0" width="96" height="12" />
+            <rect class="sunset-sky-low" x="0" y="8" width="96" height="4" />
+            <g class="sunset-sun">
+              <rect x="46" y="6" width="4" height="1" />
+              <rect x="45" y="7" width="6" height="1" />
+              <rect x="44" y="8" width="8" height="2" />
+              <rect x="45" y="10" width="6" height="1" />
+              <rect x="46" y="11" width="4" height="1" />
+            </g>
+            <rect class="sunset-sea" x="0" y="12" width="96" height="8" />
+            <rect class="sunset-glint" x="43" y="14" width="10" height="1" />
+            <rect class="sunset-glint" x="46" y="17" width="4" height="1" />
+          </svg>
+        </div>
+        <p class="sunset-copy">今天的任务都完成了</p>
+      </div>
+
+      <div
+        v-if="displayTasks.length === 0 && displayCompleted.length === 0 && !showTodaySunset"
+        key="empty"
+        class="empty-state"
+        :class="{ 'is-search-empty': searchQuery?.trim() }"
+      >
+        <span>{{ searchQuery?.trim() ? '没有匹配的任务' : '暂无任务' }}</span>
       </div>
 
       <template v-for="(task, index) in displayVisibleTasks" :key="task.id">
@@ -896,9 +959,13 @@ onBeforeUnmount(() => {
             <button
               class="task-checkbox"
               :class="{ checked: isDoneToday(task) }"
-              @click="handleToggleComplete(task.id, $event)"
+              :aria-pressed="isDoneToday(task)"
+              aria-label="任务完成"
+              @click.stop="handleToggleComplete(task.id, $event)"
+              @animationend.self="delete ($event.currentTarget as HTMLButtonElement).dataset.completing"
+              @animationcancel.self="delete ($event.currentTarget as HTMLButtonElement).dataset.completing"
             >
-              <svg v-if="isDoneToday(task)" width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="square" stroke-linejoin="miter"><polyline points="3 8.5 6.5 12 13 4.5"/></svg>
+              <svg aria-hidden="true" width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="square" stroke-linejoin="miter"><polyline points="3 8.5 6.5 12 13 4.5"/></svg>
             </button>
 
             <span class="task-title" :class="{ 'line-through': task.completed || isDoneToday(task) }" @click="emit('viewDetail', task.id)">{{ task.title }}</span>
@@ -961,10 +1028,14 @@ onBeforeUnmount(() => {
             >
               累计 {{ task.completionDates?.length ?? 0 }} 次
             </span>
-            <span v-if="task.pomodoroCount > 0" class="task-pomodoro" title="专注次数"><span class="pomo-dot" aria-hidden="true"></span><span>{{ task.pomodoroCount }}</span></span>
-            <span v-if="task.subtasks.length > 0" class="task-sub-badge" title="子任务进度">
-              {{ task.subtasks.filter(s => s.completed).length }}/{{ task.subtasks.length }} 子项
-            </span>
+            <PixelTomatoBadge v-if="task.pomodoroCount > 0" :count="task.pomodoroCount" compact title="专注次数" />
+            <PixelTomatoBadge
+              v-if="task.subtasks.length > 0"
+              :subtasks-done="task.subtasks.filter(s => s.completed).length"
+              :subtasks-total="task.subtasks.length"
+              compact
+              title="子任务进度"
+            />
             <span v-if="task.dueDate && task.repeat !== 'daily'" class="task-date">
               {{ formatShortDate(task.dueDate) }}
             </span>
@@ -1004,12 +1075,12 @@ onBeforeUnmount(() => {
       </template>
 
       <!-- Load more -->
-      <button v-if="hasMoreTasks" class="load-more-btn" @click="loadMore">
+      <button v-if="hasMoreTasks" key="load-more" class="load-more-btn" @click="loadMore">
         加载更多 ({{ displayTasks.length - visibleCount }} 条)
       </button>
 
       <!-- Completed section -->
-      <div v-if="displayCompleted.length > 0" class="completed-section">
+      <div v-if="displayCompleted.length > 0" key="completed-section" class="completed-section">
         <button class="completed-header" @click.stop="showCompleted = !showCompleted">
           <svg
             width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
@@ -1033,7 +1104,7 @@ onBeforeUnmount(() => {
                 </button>
                 <span class="task-title" :class="{ 'line-through': !isRepeatEnded(task) }">{{ task.title }}</span>
                 <span v-if="isRepeatEnded(task)" class="task-repeat-badge ended">已结束</span>
-                <span v-if="task.pomodoroCount > 0" class="task-pomodoro completed-pomodoro" title="专注次数"><span class="pomo-dot" aria-hidden="true"></span><span>{{ task.pomodoroCount }}</span></span>
+                <PixelTomatoBadge v-if="task.pomodoroCount > 0" :count="task.pomodoroCount" compact title="专注次数" />
               </div>
               <div v-if="task.dueDate || task.groupId || isRepeatEnded(task)" class="task-meta-row">
                 <span v-if="isRepeatEnded(task)" class="task-repeat-badge">{{ formatRepeatLabel(task) }}</span>
@@ -1047,7 +1118,7 @@ onBeforeUnmount(() => {
           </div>
         </transition>
       </div>
-    </div>
+    </TransitionGroup>
 
     <!-- Context menu -->
     <teleport to=".panel-inner">
@@ -1111,6 +1182,8 @@ onBeforeUnmount(() => {
 @reference "../styles.css";
 
 .todo-page {
+  --task-check-size: 15px;
+  --task-row-gap: 8px;
   display: flex;
   flex-direction: column;
   flex: 1 1 0;
@@ -1127,9 +1200,10 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 6px 12px;
-  border-bottom: 1px solid var(--v2-line);;
+  padding: 6px var(--bento-inset);
   flex-shrink: 0;
+  background: linear-gradient(var(--v2-line), var(--v2-line)) center bottom /
+    calc(100% - 2 * var(--bento-inset)) 1px no-repeat;
 }
 
 .header-btn {
@@ -1159,7 +1233,7 @@ onBeforeUnmount(() => {
   display: flex;
   flex-direction: column;
   gap: 3px;
-  padding: 6px 12px;
+  padding: 6px var(--bento-inset);
   flex-shrink: 0;
 }
 
@@ -1382,10 +1456,6 @@ onBeforeUnmount(() => {
   color: var(--v2-ink);
 }
 
-.tab-item:active {
-  transform: translate3d(0, 1px, 0);
-}
-
 .tab-item.active {
   background-color: var(--v2-accent);
   border-color: transparent;
@@ -1414,7 +1484,7 @@ onBeforeUnmount(() => {
 .overdue-divider {
   display: flex;
   align-items: center;
-  padding: 10px 12px 6px;
+  padding: 10px var(--bento-content-inset) 6px;
   gap: 12px;
 }
 
@@ -1460,9 +1530,9 @@ onBeforeUnmount(() => {
   flex: 1 1 0;
   min-height: 0;
   overflow-y: auto;
-  scrollbar-gutter: stable;
+  scrollbar-gutter: stable both-edges;
   overscroll-behavior: contain;
-  padding: 6px 12px 16px;
+  padding: 6px var(--bento-inset) 16px;
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -1487,10 +1557,84 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: center;
   gap: 8px;
-  padding: 40px 20px;
+  padding: 28px var(--bento-inset);
+  line-height: 1.5;
+  text-align: center;
   color: var(--v2-muted);
   font-size: 13px;
   flex-shrink: 0;
+}
+
+/* Today all done: calm inline pixel sunset (non-blocking, plays once per day) */
+.today-sunset {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 7px;
+  padding: 16px var(--bento-inset);
+  text-align: center;
+  pointer-events: none;
+  flex-shrink: 0;
+}
+
+.sunset-scene {
+  max-width: 100%;
+  border-radius: 10px;
+  border: 1px solid var(--card-border);
+  box-shadow: var(--card-hairline);
+  background: var(--v2-surface);
+  overflow: clip;
+}
+
+.sunset-svg {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+
+.sunset-sky {
+  fill: color-mix(in srgb, var(--v2-accent) 10%, var(--v2-surface));
+}
+
+.sunset-sky-low {
+  fill: color-mix(in srgb, #f0a35c 22%, var(--v2-surface));
+}
+
+.sunset-sun {
+  fill: #f0a35c;
+  filter: var(--pixel-outline);
+}
+
+.sunset-sea {
+  fill: color-mix(in srgb, var(--v2-accent) 16%, var(--v2-surface));
+}
+
+.sunset-glint {
+  fill: color-mix(in srgb, #f0a35c 72%, var(--v2-surface));
+}
+
+.sunset-scene.is-setting .sunset-sun {
+  animation: todo-sunset-set 2.4s cubic-bezier(0.22, 0.61, 0.36, 1) both;
+}
+
+@keyframes todo-sunset-set {
+  from { transform: translateY(-6px); }
+  to { transform: translateY(0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sunset-scene.is-setting .sunset-sun {
+    animation: none;
+  }
+}
+
+.sunset-copy {
+  margin: 0;
+  font-size: 12px;
+  line-height: var(--empty-copy-line-height);
+  color: var(--v2-secondary);
 }
 
 /* Task card */
@@ -1512,14 +1656,13 @@ onBeforeUnmount(() => {
 .task-card:hover {
   background: color-mix(in srgb, var(--v2-accent) 4%, var(--v2-surface));
   border-color: color-mix(in srgb, var(--v2-accent) 30%, var(--v2-line));
-  box-shadow: inset 0 1px 0 var(--v2-specular), 0 4px 12px var(--v2-shadow);
+  box-shadow: var(--card-hover-hairline);
 }
 
 .task-card.is-running {
   background: color-mix(in srgb, var(--v2-accent) 10%, var(--v2-surface));
   border-color: color-mix(in srgb, var(--v2-accent) 36%, var(--v2-line));
-  border-left: 3px solid var(--v2-accent);
-  padding: 8px 10px;
+  box-shadow: var(--active-edge-highlight);
 }
 
 .task-card.completed-card {
@@ -1533,23 +1676,21 @@ onBeforeUnmount(() => {
 .task-row {
   display: flex;
   align-items: center;
-  gap: 7px;
-  min-height: 26px;
+  gap: var(--task-row-gap);
+  min-height: 28px;
 }
 
 .task-checkbox {
-  width: 15px;
-  height: 15px;
+  width: var(--task-check-size);
+  height: var(--task-check-size);
   border-radius: 4px;
   background: var(--ui-well);
-  border: 1.5px solid var(--v2-muted);
+  border: 1px solid var(--v2-muted);
   box-shadow: var(--pixel-keycap);
   color: var(--v2-muted);
   cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease, transform 120ms ease;
+  display: grid;
+  place-items: center;
   flex-shrink: 0;
   padding: 0;
 }
@@ -1559,15 +1700,15 @@ onBeforeUnmount(() => {
   background: var(--v2-accent-soft);
 }
 
-.task-checkbox:active {
-  transform: translate3d(0, 1px, 0);
+.task-checkbox:not(.checked, [data-completing]) > svg {
+  visibility: hidden;
 }
 
-.task-checkbox.checked {
-  border-color: color-mix(in srgb, #000 18%, var(--v2-accent));
+.task-checkbox:is(.checked, [data-completing]) {
+  border-color: var(--active-fill-border);
   background-color: var(--v2-accent);
   background-image: var(--pixel-dither);
-  box-shadow: var(--pixel-bevel-sm);
+  box-shadow: var(--active-fill-highlight);
   color: var(--v2-on-accent);
 }
 
@@ -1595,7 +1736,7 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   gap: 4px;
-  padding-left: 18px;
+  padding-inline-start: calc(var(--task-check-size) + var(--task-row-gap));
   padding-top: 0;
   padding-bottom: 0;
   margin-top: 0;
@@ -1608,28 +1749,6 @@ onBeforeUnmount(() => {
   background: var(--ui-well);
   padding: 1px 5px;
   border-radius: 4px;
-}
-
-.task-pomodoro {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 9.5px;
-  line-height: 1.2;
-  color: var(--v2-muted);
-}
-
-.pomo-dot {
-  display: inline-block;
-  width: 5px;
-  height: 5px;
-  border-radius: 1px;
-  background: var(--focus-color);
-  flex-shrink: 0;
-}
-
-.task-pomodoro.completed-pomodoro {
-  color: var(--v2-muted);
 }
 
 .task-group-badge {
@@ -1957,7 +2076,7 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 6px 10px;
+  padding: 6px var(--bento-content-inset);
   background: transparent;
   border: none;
   color: var(--v2-muted);
@@ -2231,7 +2350,7 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 6px 12px;
+  padding: 6px var(--bento-inset);
   border-bottom: 1px solid var(--v2-line);;
   flex-shrink: 0;
 }

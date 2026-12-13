@@ -800,11 +800,16 @@ onUnmounted(() => {
   cursor: pointer;
   padding: 3px 5px;
   border-radius: 5px;
+  transition: background-color 130ms ease, color 130ms ease, transform 120ms ease;
 }
 
 .text-btn:hover {
   color: var(--v2-ink);
   background: var(--ui-well);
+}
+
+.text-btn:active {
+  transform: translate3d(0, 1px, 0);
 }
 
 .text-btn.placeholder {
@@ -856,6 +861,7 @@ onUnmounted(() => {
   color: var(--v2-muted);
   cursor: pointer;
   flex-shrink: 0;
+  transition: background-color 130ms ease, color 130ms ease, transform 120ms ease;
 }
 
 .mute-btn svg {
@@ -867,6 +873,10 @@ onUnmounted(() => {
 .mute-btn:hover {
   color: var(--v2-ink);
   background: var(--ui-well);
+}
+
+.mute-btn:active {
+  transform: scale(0.94);
 }
 
 .mute-btn.active {
@@ -1032,13 +1042,17 @@ onUnmounted(() => {
   font-size: 10.5px;
   font-family: inherit;
   cursor: pointer;
-  transition: all 0.2s ease;
+  transition: background-color 130ms ease, border-color 130ms ease, color 130ms ease, transform 120ms ease;
 }
 
 .group-more:hover {
   background: var(--ui-hover);
   border-color: var(--v2-muted);
   color: var(--v2-ink);
+}
+
+.group-more:active {
+  transform: translate3d(0, 1px, 0);
 }
 
 .notif-item {
@@ -1312,5 +1326,19 @@ onUnmounted(() => {
   font-size: 11.5px;
   color: var(--v2-muted);
   line-height: 1.5;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .text-btn,
+  .mute-btn,
+  .group-more {
+    transition: none;
+  }
+
+  .text-btn:active,
+  .mute-btn:active,
+  .group-more:active {
+    transform: none;
+  }
 }
 </style>

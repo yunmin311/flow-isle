@@ -9,6 +9,7 @@ import { useRadio } from '../composables/useRadio'
 import { useNotifications } from '../composables/useNotifications'
 import { useScreenshots } from '../composables/useScreenshots'
 import { useClipboardHistory } from '../composables/useClipboardHistory'
+import { useFileShelf } from '../composables/useFileShelf'
 import { useCounters } from '../composables/useCounters'
 import { useDailyStats } from '../composables/useDailyStats'
 import { useMemos, getCategoryColor } from '../composables/useMemos'
@@ -67,6 +68,7 @@ const { playing: radioPlaying, currentStation, toggle: toggleRadio } = useRadio(
 const { records: notifRecords, unreadCount } = useNotifications()
 const { records: screenshotRecords } = useScreenshots()
 const { records: clipboardRecords } = useClipboardHistory()
+const { records: fileRecords } = useFileShelf()
 const { pinnedCounters, incrementCounter, currentTodayCount } = useCounters()
 const { todayStat } = useDailyStats()
 const { memos } = useMemos()
@@ -84,6 +86,8 @@ function startQuick() {
 const progressPercent = computed(() => `${Math.max(0, Math.min(1, progress.value)) * 100}%`)
 
 const heroVoyageLabel = computed(() => {
+  if (pendingNotification.value === 'focus-done') return '本轮专注已完成 · 点击开始休息'
+  if (pendingNotification.value === 'break-done') return '休息已结束 · 点击继续专注'
   if (!activeTaskId.value) return '点击小船立即起航专注'
 
   const segment = phase.value === 'break' ? '休息航段' : '本轮专注已航行'
@@ -171,7 +175,7 @@ const pendingTodoCount = computed(() =>
 )
 
 const totalMemoCount = computed(() => memos.value.length)
-const totalClipboardCount = computed(() => clipboardRecords.value.length + screenshotRecords.value.length)
+const totalClipboardCount = computed(() => clipboardRecords.value.length + screenshotRecords.value.length + fileRecords.value.length)
 
 function handleHeroAction(event?: MouseEvent) {
   if (pendingNotification.value) {
@@ -250,6 +254,7 @@ const END_WAIT_FRAMES = 60
 let activeScroll: ScrollState | null = null
 
 function startScroll(taskId: string, eventTarget: EventTarget | null) {
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
   const containerEl = eventTarget as HTMLElement | null
   if (!containerEl) return
   const textEl = containerEl.querySelector('.task-title-text') as HTMLElement | null
@@ -349,7 +354,7 @@ function isDoneToday(task: Task): boolean {
   return isTaskDoneOnDate(task, todayString.value)
 }
 
-function handleDoneTask(taskId: string, event?: MouseEvent) {
+function handleDoneTask(taskId: string, event: MouseEvent) {
   const task = tasks.value.find(item => item.id === taskId)
   const doneToday = task ? isDoneToday(task) : false
   if (activeTaskId.value === taskId) {
@@ -357,8 +362,11 @@ function handleDoneTask(taskId: string, event?: MouseEvent) {
     abandon()
   }
   toggleComplete(taskId)
-  if (!doneToday) {
-    triggerPixelBurstFromEvent(event, 'accent', 9)
+  if (task && !doneToday && isDoneToday(task)) {
+    const checkbox = event.currentTarget
+    if (checkbox instanceof HTMLButtonElement && window.matchMedia('(prefers-reduced-motion: no-preference)').matches) {
+      checkbox.dataset.completing = ''
+    }
     triggerCompanionReaction('task-done')
   }
 }
@@ -406,8 +414,8 @@ function handleDoneTask(taskId: string, event?: MouseEvent) {
       <div class="hero-tomatoes">
         <PixelTomatoRow
           :completed="todayStat.pomodoros"
-          :target="8"
-          :active="Boolean(activeTaskId)"
+          :target="settings.dailyPomodoroTarget"
+          :active="Boolean(activeTaskId && running)"
           :phase="phase"
           :size="17"
         />
@@ -583,10 +591,9 @@ function handleDoneTask(taskId: string, event?: MouseEvent) {
         </Transition>
 
         <TransitionGroup
-          name="pixel-vanish"
+          name="task-complete"
           tag="div"
           class="focus-task-list"
-          @before-leave="el => triggerPixelDissolveAtElement(el, 'break')"
         >
           <div
             v-for="task in recentTasks"
@@ -603,7 +610,13 @@ function handleDoneTask(taskId: string, event?: MouseEvent) {
                 @click="handleDoneTask(task.id, $event)"
                 title="完成"
                 aria-label="完成"
-              ></button>
+                @animationend.self="delete ($event.currentTarget as HTMLButtonElement).dataset.completing"
+                @animationcancel.self="delete ($event.currentTarget as HTMLButtonElement).dataset.completing"
+              >
+                <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="square" stroke-linejoin="miter" aria-hidden="true">
+                  <polyline points="3 8.5 6.5 12 13 4.5" />
+                </svg>
+              </button>
 
               <span
                 class="task-title"
@@ -629,7 +642,14 @@ function handleDoneTask(taskId: string, event?: MouseEvent) {
                     <path d="M7.5 4.8v14.4L19.5 12z" />
                   </svg>
                 </button>
-                <button class="queue-btn icon-only done" @click="handleDoneTask(task.id, $event)" title="完成" aria-label="完成">
+                <button
+                  class="queue-btn icon-only done"
+                  @click="handleDoneTask(task.id, $event)"
+                  title="完成"
+                  aria-label="完成"
+                  @animationend.self="delete ($event.currentTarget as HTMLButtonElement).dataset.completing"
+                  @animationcancel.self="delete ($event.currentTarget as HTMLButtonElement).dataset.completing"
+                >
                   <svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="square" stroke-linejoin="miter" aria-hidden="true">
                     <polyline points="3 8.5 6.5 12 13 4.5" />
                   </svg>
@@ -748,9 +768,9 @@ function handleDoneTask(taskId: string, event?: MouseEvent) {
   flex: 1 1 0;
   min-height: 0;
   gap: 10px;
-  padding: 10px 12px 16px;
+  padding: 10px var(--bento-inset) 16px;
   overflow-y: auto;
-  scrollbar-gutter: stable;
+  scrollbar-gutter: stable both-edges;
   overscroll-behavior: contain;
   background: transparent;
   color: var(--v2-ink);
@@ -776,7 +796,7 @@ function handleDoneTask(taskId: string, event?: MouseEvent) {
 .focus-hero {
   position: relative;
   flex-shrink: 0;
-  padding: 13px 14px 12px;
+  padding: 13px var(--bento-inset) 12px;
   border-radius: 15px;
   border: 1px solid var(--v2-line-soft);
   background:
@@ -1073,8 +1093,9 @@ function handleDoneTask(taskId: string, event?: MouseEvent) {
 
 .hero-voyage-strip {
   display: block;
-  width: calc(100% + 28px);
-  margin: 10px -14px -12px;
+  width: calc(100% + 2 * var(--bento-inset));
+  margin-block: 10px -12px;
+  margin-inline: calc(-1 * var(--bento-inset));
   height: 28px;
   padding: 0;
   border: 0;
@@ -1125,7 +1146,6 @@ function handleDoneTask(taskId: string, event?: MouseEvent) {
 }
 
 .hero-actions .primary-action:active:not(:disabled) {
-  transform: translate3d(0, 1.5px, 0);
   box-shadow: var(--pixel-bevel-pressed);
 }
 
@@ -1162,11 +1182,11 @@ function handleDoneTask(taskId: string, event?: MouseEvent) {
   justify-content: space-between;
   gap: 6px;
   min-width: 0;
-  padding: 10px 11px;
+  padding: 10px var(--bento-inset);
   border-radius: 13px;
-  border: 1px solid var(--v2-line-soft);
-  background: var(--v2-surface);
-  box-shadow: inset 0 1px 0 var(--v2-specular);
+  border: 1px solid var(--card-border);
+  background: var(--card-bg);
+  box-shadow: var(--card-hairline);
   color: var(--v2-ink);
   text-align: left;
   font-family: inherit;
@@ -1176,11 +1196,6 @@ function handleDoneTask(taskId: string, event?: MouseEvent) {
 
 .bento-tile:hover {
   border-color: color-mix(in srgb, var(--v2-accent) 26%, var(--v2-line));
-  transform: translate3d(0, -1px, 0);
-}
-
-.bento-tile:active {
-  transform: translate3d(0, 0, 0) scale(0.985);
 }
 
 .bento-tile.has-unread,
@@ -1335,6 +1350,7 @@ function handleDoneTask(taskId: string, event?: MouseEvent) {
   justify-content: space-between;
   gap: 8px;
   margin-bottom: 6px;
+  padding-inline: var(--bento-content-inset);
 }
 
 .zone-header {
@@ -1376,11 +1392,11 @@ function handleDoneTask(taskId: string, event?: MouseEvent) {
 }
 
 .focus-container {
-  background: var(--v2-surface);
-  border: 1px solid var(--v2-line-soft);
+  background: var(--card-bg);
+  border: 1px solid var(--card-border);
   border-radius: 13px;
-  box-shadow: inset 0 1px 0 var(--v2-specular);
-  padding: 6px;
+  box-shadow: var(--card-hairline);
+  padding: 6px var(--bento-inset);
   display: flex;
   flex-direction: column;
   gap: 5px;
@@ -1462,7 +1478,8 @@ function handleDoneTask(taskId: string, event?: MouseEvent) {
 
 .focus-task-item.is-running {
   background: color-mix(in srgb, var(--active-color) 10%, var(--v2-surface));
-  border-color: color-mix(in srgb, var(--active-color) 32%, var(--v2-line));
+  border-color: color-mix(in srgb, var(--active-color) 47%, var(--v2-line));
+  box-shadow: var(--active-edge-highlight);
 }
 
 .task-row {
@@ -1470,11 +1487,13 @@ function handleDoneTask(taskId: string, event?: MouseEvent) {
   align-items: center;
   gap: 8px;
   min-height: 24px;
+  --task-check-size: 15px;
 }
 
 .running-dot {
   width: 7px;
   height: 7px;
+  margin-inline: calc((var(--task-check-size) - 7px) / 2);
   border-radius: 1px;
   background: var(--active-color);
   flex-shrink: 0;
@@ -1487,10 +1506,14 @@ function handleDoneTask(taskId: string, event?: MouseEvent) {
 }
 
 .check-circle {
-  width: 15px;
-  height: 15px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  color: var(--v2-accent);
+  width: var(--task-check-size);
+  height: var(--task-check-size);
   border-radius: 4px;
-  border: 1.5px solid var(--v2-muted);
+  border: 1px solid var(--v2-muted);
   background: var(--v2-surface);
   box-shadow: var(--pixel-keycap);
   cursor: pointer;
@@ -1498,9 +1521,21 @@ function handleDoneTask(taskId: string, event?: MouseEvent) {
   transition: border-color 140ms ease, background 140ms ease, transform 120ms ease;
 }
 
+.check-circle:not([data-completing]) > svg {
+  visibility: hidden;
+}
+
 .check-circle:hover {
   border-color: var(--v2-accent);
   background: var(--v2-accent-soft);
+}
+
+.check-circle[data-completing],
+.queue-btn.done[data-completing] {
+  border-color: var(--active-fill-border);
+  background: var(--v2-accent);
+  color: var(--v2-on-accent);
+  box-shadow: var(--active-fill-highlight);
 }
 
 .task-title {
@@ -1508,11 +1543,13 @@ function handleDoneTask(taskId: string, event?: MouseEvent) {
   min-width: 0;
   overflow: hidden;
   font-size: 12px;
+  line-height: 1.35;
   color: var(--v2-ink);
 }
 
 .task-title-text {
-  display: inline-block;
+  display: block;
+  line-height: inherit;
   white-space: nowrap;
 }
 
@@ -1723,9 +1760,9 @@ function handleDoneTask(taskId: string, event?: MouseEvent) {
 .bento-mini {
   min-width: 0;
   border-radius: 13px;
-  border: 1px solid var(--v2-line-soft);
-  background: var(--v2-surface);
-  box-shadow: inset 0 1px 0 var(--v2-specular);
+  border: 1px solid var(--card-border);
+  background: var(--card-bg);
+  box-shadow: var(--card-hairline);
   color: var(--v2-ink);
   font-family: inherit;
 }
@@ -1735,7 +1772,7 @@ function handleDoneTask(taskId: string, event?: MouseEvent) {
   flex-direction: column;
   justify-content: center;
   gap: 5px;
-  padding: 9px 11px;
+  padding: 9px var(--bento-inset);
   text-align: left;
   cursor: pointer;
   transition: border-color 160ms ease, transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
@@ -1743,7 +1780,6 @@ function handleDoneTask(taskId: string, event?: MouseEvent) {
 
 .bento-stats-mini:hover {
   border-color: color-mix(in srgb, var(--v2-accent) 26%, var(--v2-line));
-  transform: translate3d(0, -1px, 0);
 }
 
 .bento-stats-mini .mini-label {
@@ -1820,6 +1856,7 @@ function handleDoneTask(taskId: string, event?: MouseEvent) {
 
 .mini-half:hover {
   background: var(--ui-hover);
+  box-shadow: var(--card-hairline);
 }
 
 .mini-half:hover .mini-num {
@@ -1857,24 +1894,14 @@ function handleDoneTask(taskId: string, event?: MouseEvent) {
   justify-content: space-between;
   gap: 6px;
   min-width: 0;
-  padding: 7px 9px;
+  padding: 7px var(--bento-inset);
   border-radius: 10px;
-  border: 1px solid var(--v2-line-soft);
-  background: var(--v2-surface);
-  box-shadow: inset 0 1px 0 var(--v2-specular);
+  border: 1px solid var(--card-border);
+  background: var(--card-bg);
+  box-shadow: var(--card-hairline);
   color: var(--v2-ink);
   font-family: inherit;
   cursor: pointer;
-  transition: border-color 150ms ease, transform 160ms ease;
-}
-
-.counter-chip:hover {
-  border-color: color-mix(in srgb, var(--v2-accent) 34%, var(--v2-line));
-  transform: translate3d(0, -1px, 0);
-}
-
-.counter-chip:active {
-  transform: translate3d(0, 0, 0) scale(0.97);
 }
 
 .counter-chip-name {
@@ -1916,12 +1943,11 @@ function handleDoneTask(taskId: string, event?: MouseEvent) {
 
 @media (max-width: 349px) {
   .focus-hero {
-    padding: 12px 11px 10px;
+    padding-block: 12px 10px;
   }
 
   .hero-voyage-strip {
-    width: calc(100% + 22px);
-    margin: 8px -11px -10px;
+    margin-block: 8px -10px;
   }
 
   .hero-time {
@@ -1943,7 +1969,12 @@ function handleDoneTask(taskId: string, event?: MouseEvent) {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .pixel-vanish-leave-active {
+    transition: none;
+  }
+
   .companion-sprite,
+  .running-dot,
   .bento-eq i {
     animation: none;
   }

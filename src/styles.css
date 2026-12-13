@@ -90,15 +90,15 @@ button:focus-visible,
 input:focus-visible,
 textarea:focus-visible,
 [tabindex]:focus-visible {
-  outline: 2px solid var(--v2-accent);
+  outline: 2px solid var(--panel-focus-ring, var(--v2-accent));
   outline-offset: 2px;
 }
 
 /* 页内浮层通用卡片：借鉴 crisp-tempo 低透明压底 + 顶部 1px 亮边，绝不叠第二层 backdrop-filter */
 .glass-panel {
-  background: var(--glass-card-bg, var(--v2-surface));
-  border: 1px solid var(--v2-line);
-  box-shadow: var(--glass-card-shadow, none);
+  background: var(--card-bg, var(--v2-surface));
+  border: 1px solid var(--card-border);
+  box-shadow: var(--card-hairline);
 }
 
 /* Bayer 4×4 点阵抖动进度条填充基类（可在专注条/统计占比条复用） */
@@ -121,6 +121,13 @@ textarea:focus-visible,
 
 /* ===== V2 外壳与全局材质 ===== */
 #app .panel-root {
+  --bento-inset: 12px;
+  --bento-content-inset: calc(var(--bento-inset) + 1px);
+  --empty-copy-line-height: 1.5;
+  --panel-touch-duration: 150ms;
+  --panel-switch-duration: 140ms;
+  --panel-touch-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --panel-focus-ring: color-mix(in srgb, var(--v2-accent) 78%, var(--v2-ink));
   color: var(--v2-ink);
   background: transparent;
   border: 0;
@@ -168,7 +175,7 @@ textarea:focus-visible,
 }
 
 /* 面板内图片不叠旧光效；磨砂底图需要自己的 blur，单独放行 */
-#app .panel-root :is(img, video, canvas):not(.panel-backdrop) {
+#app .panel-root :is(img, video, canvas):not(.panel-backdrop, .ach-crest-img) {
   filter: none !important;
 }
 
@@ -351,10 +358,10 @@ textarea:focus-visible,
 #app .panel-root .tabs-dropdown-menu,
 #app .panel-root .color-dropdown,
 #app .panel-root [data-viewport-popover] {
-  background: var(--v2-popover);
-  border: 1px solid var(--v2-line);
+  background: var(--modal-bg);
+  border: 1px solid var(--modal-border);
   color: var(--v2-ink);
-  box-shadow: 0 8px 24px var(--v2-shadow);
+  box-shadow: var(--modal-hairline), 0 8px 24px var(--v2-shadow);
   backdrop-filter: none;
 }
 
@@ -416,25 +423,21 @@ textarea:focus-visible,
 
 #app .panel-root .todo-page .task-card {
   position: relative;
-  padding: 10px 12px;
+  padding: 10px var(--bento-inset);
   gap: 5px;
-  background: var(--v2-surface);
-  border: 1px solid var(--v2-line-soft);
+  background: var(--card-bg);
+  border: 1px solid var(--card-border);
   border-radius: 12px;
-  box-shadow: inset 0 1px 0 var(--v2-specular);
-}
-
-#app .panel-root .todo-page .task-card.has-group {
-  padding-left: 15px;
+  box-shadow: var(--card-hairline);
 }
 
 #app .panel-root .todo-page .task-card.has-group::before {
   content: '';
   position: absolute;
-  left: 5px;
+  inset-inline-start: 4px;
   top: 10px;
   bottom: 10px;
-  width: 3px;
+  width: 2px;
   border-radius: 2px;
   background: var(--card-stripe, var(--v2-accent));
   opacity: 0.78;
@@ -512,7 +515,7 @@ textarea:focus-visible,
 #app .panel-root .todo-page .task-row {
   min-width: 0;
   min-height: 28px;
-  gap: 8px;
+  gap: var(--task-row-gap);
 }
 
 #app .panel-root .todo-page .task-card:hover {
@@ -520,10 +523,10 @@ textarea:focus-visible,
   border-color: color-mix(in srgb, var(--v2-accent) 26%, var(--v2-line));
 }
 
-#app .panel-root .todo-page .task-card.is-running {
-  background: color-mix(in srgb, var(--v2-accent) 10%, var(--v2-surface));
-  border-color: color-mix(in srgb, var(--v2-accent) 36%, var(--v2-line));
-  box-shadow: none;
+#app .panel-root .todo-page .task-card:is(.is-running, .is-selected) {
+  background: var(--active-surface-bg);
+  border-color: var(--active-border);
+  box-shadow: var(--active-edge-highlight);
 }
 
 #app .panel-root .todo-page .empty-state {
@@ -683,14 +686,19 @@ textarea:focus-visible,
   background: var(--v2-line);
 }
 
+#app .panel-root .email-reader .reader-scroll {
+  background: var(--reading-surface-bg);
+  border-color: var(--reading-surface-border);
+}
+
 #app .panel-root .editor-content-wrapper {
   min-height: 0;
   margin: 0;
   padding: 0;
   border-radius: 13px;
-  border: 1px solid var(--v2-line-soft);
-  background: var(--v2-surface);
-  box-shadow: inset 0 1px 0 var(--v2-specular);
+  border: 1px solid var(--reading-surface-border);
+  background: var(--reading-surface-bg);
+  box-shadow: none;
   scroll-padding-bottom: 16px;
   overscroll-behavior: contain;
   transition: border-color 180ms ease;
@@ -1415,7 +1423,13 @@ textarea:focus-visible,
 #app .panel-root .settings-page .switch input:checked + .switch-track {
   background-color: var(--v2-accent);
   background-image: var(--pixel-dither);
-  border-color: color-mix(in srgb, #000 16%, var(--v2-accent));
+  border-color: var(--active-fill-border);
+  box-shadow: var(--active-fill-highlight);
+}
+
+#app .panel-root .settings-page .switch input:focus-visible + .switch-track {
+  outline: 2px solid var(--panel-focus-ring);
+  outline-offset: 2px;
 }
 
 #app .panel-root .settings-page .switch input:checked + .switch-track::after {
@@ -1694,11 +1708,11 @@ textarea:focus-visible,
   max-height: 100%;
   margin: 0;
   overflow: auto;
-  background: var(--v2-popover);
-  border: 1px solid var(--v2-line);
+  background: var(--modal-bg);
+  border: 1px solid var(--modal-border);
   border-radius: 16px;
   color: var(--v2-ink);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 16px 40px var(--v2-shadow);
+  box-shadow: var(--modal-hairline), 0 16px 40px var(--v2-shadow);
 }
 
 #app .panel-root dialog {
@@ -1706,10 +1720,11 @@ textarea:focus-visible,
   margin: auto;
   max-width: calc(100% - 24px);
   max-height: calc(100% - 24px);
-  background: var(--v2-popover);
+  background: var(--modal-bg);
   color: var(--v2-ink);
-  border: 1px solid var(--v2-line);
+  border: 1px solid var(--modal-border);
   border-radius: 16px;
+  box-shadow: var(--modal-hairline);
   filter: none;
 }
 
@@ -1761,7 +1776,7 @@ textarea:focus-visible,
 }
 
 /* 像素空状态：24px 画布 + 方点 */
-#app .panel-root :is(.empty-state, .notification-records > .empty, .memo-empty-state)::before {
+#app .panel-root :is(.empty-state:not(.is-search-empty), .notification-records > .empty)::before {
   content: '';
   display: block;
   width: 24px;
@@ -1769,14 +1784,6 @@ textarea:focus-visible,
   margin: 0 auto 16px;
   background: var(--v2-accent);
   clip-path: polygon(0 0, 100% 0, 100% 100%, 0 100%, 0 0, 12.5% 12.5%, 12.5% 87.5%, 87.5% 87.5%, 87.5% 12.5%, 12.5% 12.5%);
-}
-
-#app .panel-root .todo-page .empty-state > svg {
-  display: none;
-}
-
-#app .panel-root .memo-empty-state .empty-icon {
-  display: none;
 }
 
 #app .panel-root :is(.badge-icon, .album-thumbnail, .collection-art) {
@@ -1962,61 +1969,129 @@ textarea:focus-visible,
 #app .panel-root .notif-page .section-head .section-title { font-weight: 650; }
 #app .panel-root .notif-page .record-tools .text-btn { font-weight: 400; }
 
-/* Liquid Glass specular rim + tactile spring press detents */
-#app .panel-root :is(.focus-hero, .focus-missed-card, .memo-item, .memo-editor-sheet, .task-card, .prop-section, .note-section, .subtask-section) {
-  box-shadow: inset 0 1px 0 var(--v2-specular);
+/* Card catchlights and tactile panel controls */
+#app .panel-root :is(.focus-hero, .focus-missed-card, .memo-item, .memo-editor-sheet, .prop-section, .note-section, .subtask-section) {
+  box-shadow: var(--card-hairline);
 }
 
-#app .panel-root :is(
-  .primary-action,
-  .ghost-btn,
-  .start-btn,
-  .hero-companion,
-  .quiet-button,
-  .seg-option,
-  .tab,
-  .todo-tab,
-  .action-chip,
-  .theme-card,
-  .add-memo-btn,
-  .add-btn,
-  .expand-btn,
-  .badge-btn,
-  .station-item,
-  .notif-item,
-  .reader-toolbar button,
-  .reader-footer button
-) {
-  transition-property: transform, background, border-color, color, box-shadow;
-  transition-duration: 240ms;
-  transition-timing-function: var(--liquid-ease);
+@media (hover: hover) and (pointer: fine) {
+  #app .panel-root :is(.bento-tile, .bento-stats-mini, .bento-radio-toggle, .focus-task-item, .counter-chip,
+    .clip-filter-chip, .inline-chip, .ach-crest-slot.unlocked):hover:where(:not(
+      .active, .selected, .pinned, .is-running, .is-playing, .playing, .has-unread, :disabled, :active
+    )) {
+    border-color: var(--card-hover-border);
+    box-shadow: var(--card-hover-hairline);
+  }
+
+  #app .panel-root .settings-page .switch:hover input:not(:checked) + .switch-track,
+  #app .panel-root .clip-toggle:hover .clip-switch:not(:checked) {
+    border-color: var(--card-hover-border);
+    box-shadow: var(--card-hover-hairline);
+  }
 }
 
-#app .panel-root :is(
-  .ghost-btn,
-  .start-btn,
-  .hero-companion,
-  .quiet-button,
-  .seg-option,
-  .tab,
-  .todo-tab,
-  .action-chip,
-  .theme-card,
-  .add-memo-btn,
-  .add-btn,
-  .expand-btn,
-  .badge-btn,
-  .station-item,
-  .reader-toolbar button,
-  .reader-footer button
-):active:not(:disabled) {
-  transform: translate3d(0, 1px, 0) scale(0.972);
+#app .panel-root :is(.ach-crest-slot, .rhythm-tab, .task-checkbox, .check-circle, .inline-chip, .mini-half, .clip-filter-chip,
+  .bento-tile, .bento-stats-mini, .bento-radio-toggle, .counter-chip, .queue-btn, .zone-link, .quick-add-btn,
+  .start-btn):focus-visible {
+  outline: 2px solid var(--panel-focus-ring);
+  outline-offset: -2px;
 }
 
-#app .panel-root :is(.focus-task-item, .task-card, .memo-item, .notif-item, .badge-btn, .theme-card, .station-item):hover {
-  transform: translate3d(0, -1px, 0);
+#app .panel-root :is(.task-checkbox, .check-circle):focus-visible {
+  outline-offset: 2px;
 }
 
-#app .panel-root :is(.focus-task-item, .task-card, .memo-item, .notif-item, .badge-btn, .theme-card, .station-item):active {
-  transform: translate3d(0, 0, 0) scale(0.985);
+@media (prefers-reduced-motion: no-preference) {
+  #app .panel-root :is(
+    .primary-action, .ghost-btn, .start-btn, .hero-companion, .quiet-button, .seg-option, .tab, .todo-tab,
+    .action-chip, .theme-card, .add-memo-btn, .add-btn, .expand-btn, .badge-btn, .station-item, .notif-item,
+    .reader-toolbar button, .reader-footer button, .bento-tile, .bento-stats-mini, .bento-radio-toggle,
+    .focus-task-item, .task-card, .memo-item, .queue-btn, .zone-link, .quick-add-btn, .counter-chip,
+    .rhythm-tab, .ach-crest-slot, .ach-album-link, .ach-pin-btn, .task-checkbox, .check-circle, .inline-chip, .tab-item,
+    .mini-half, .clip-filter-chip, .clip-tab-btn, .clip-switch, .empty-action-btn
+  ) {
+    transition: transform var(--panel-touch-duration) var(--panel-touch-ease),
+      background-color var(--panel-touch-duration) var(--panel-touch-ease),
+      border-color var(--panel-touch-duration) var(--panel-touch-ease),
+      filter var(--panel-touch-duration) var(--panel-touch-ease),
+      color var(--panel-touch-duration) var(--panel-touch-ease),
+      box-shadow var(--panel-touch-duration) var(--panel-touch-ease);
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    #app .panel-root :is(
+      .bento-tile, .bento-stats-mini, .counter-chip, .focus-task-item, .task-card, .memo-item, .notif-item,
+      .badge-btn, .theme-card, .station-item, .ach-crest-slot.unlocked, .inline-chip, .clip-filter-chip
+    ):hover:not(:disabled, :active, :has(:active), [data-completing], :has([data-completing])) {
+      transform: translateY(-1px);
+    }
+  }
+
+  #app .panel-root :is(
+    .primary-action, .ghost-btn, .start-btn, .hero-companion, .quiet-button, .seg-option, .tab, .todo-tab,
+    .action-chip, .theme-card, .add-memo-btn, .add-btn, .expand-btn, .badge-btn, .station-item, .notif-item,
+    .reader-toolbar button, .reader-footer button, .bento-tile, .bento-stats-mini, .bento-radio-toggle,
+    .focus-task-item, .task-card, .memo-item, .queue-btn, .zone-link, .quick-add-btn, .counter-chip,
+    .rhythm-tab, .ach-crest-slot, .ach-album-link, .ach-pin-btn, .task-checkbox, .check-circle, .inline-chip, .tab-item,
+    .mini-half, .clip-filter-chip, .clip-tab-btn, .clip-switch, .empty-action-btn
+  ):active:not(:disabled, :has(button:active)),
+  #app .panel-root .settings-page .switch:active .switch-track,
+  #app .panel-root .clip-toggle:active .clip-switch {
+    transform: translateY(0.5px) scale(0.985);
+  }
+
+  #app .panel-root .settings-page .switch-track {
+    transition: transform var(--panel-touch-duration) var(--panel-touch-ease), background-color var(--panel-touch-duration) var(--panel-touch-ease),
+      border-color var(--panel-touch-duration) var(--panel-touch-ease), box-shadow var(--panel-touch-duration) var(--panel-touch-ease);
+  }
+
+  #app .panel-root .settings-page .switch-track::after,
+  #app .panel-root .clip-switch::after {
+    transition: transform var(--panel-switch-duration) var(--panel-touch-ease),
+      background-color var(--panel-switch-duration) var(--panel-touch-ease),
+      border-color var(--panel-switch-duration) var(--panel-touch-ease);
+  }
+
+  #app .panel-root button[data-completing] {
+    transition: none;
+    animation: task-completion-pulse var(--panel-touch-duration) var(--panel-touch-ease);
+  }
+
+  #app .panel-root .task-complete-leave-active:has([data-completing]) {
+    transition: opacity var(--panel-touch-duration) var(--panel-touch-ease);
+    pointer-events: none;
+  }
+
+  #app .panel-root .task-complete-leave-to:has([data-completing]) {
+    opacity: 0;
+  }
+}
+
+#app .panel-root .task-complete-leave-active:not(:has([data-completing])) {
+  transition: none;
+}
+
+@keyframes task-completion-pulse {
+  from {
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--v2-accent) 52%, transparent),
+      2px -2px 0 -1px color-mix(in srgb, var(--v2-accent) 52%, transparent), var(--active-fill-highlight);
+  }
+  to { box-shadow: 0 0 0 1px transparent, 2px -2px 0 -1px transparent, var(--active-fill-highlight); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #app .panel-root :is(
+    .primary-action, .ghost-btn, .start-btn, .hero-companion, .quiet-button, .seg-option, .tab, .todo-tab,
+    .action-chip, .theme-card, .add-memo-btn, .add-btn, .expand-btn, .badge-btn, .station-item, .notif-item,
+    .reader-toolbar button, .reader-footer button, .bento-tile, .bento-stats-mini, .bento-radio-toggle,
+    .focus-task-item, .task-card, .memo-item, .queue-btn, .zone-link, .quick-add-btn, .counter-chip,
+    .rhythm-tab, .ach-crest-slot, .ach-album-link, .ach-pin-btn, .task-checkbox, .check-circle, .inline-chip, .tab-item,
+    .mini-half, .clip-filter-chip, .clip-tab-btn, .clip-switch, .empty-action-btn,
+    .task-complete-leave-active, .switch-track
+  ),
+  #app .panel-root .clip-switch::after,
+  #app .panel-root .settings-page .switch-track::before,
+  #app .panel-root .settings-page .switch-track::after {
+    transition: none;
+  }
 }

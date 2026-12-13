@@ -115,6 +115,22 @@ const displayMemos = computed<Memo[]>(() => {
   return filteredMemos.value.filter(m => memoMatchesQuery(m, q))
 })
 
+// Calm pixel clouds only on the genuine empty state (never on search-no-results)
+const showEmptyClouds = computed(() => memoCount.value === 0 && !props.searchQuery?.trim())
+
+// 13x5 pixel cloud sprite
+const CLOUD_GRID = [
+  '...####......',
+  '.#########...',
+  '#############',
+  '############.',
+  '.##########..',
+] as const
+
+const CLOUD_CELLS = CLOUD_GRID.flatMap((row, y) =>
+  [...row].flatMap((ch, x) => (ch === '#' ? [{ x, y }] : [])),
+)
+
 // Create new memo
 function handleNewMemo() {
   const memo = addMemo(currentCategoryId.value)
@@ -294,13 +310,30 @@ function handleCloseCategoryDialog() {
         </div>
 
         <!-- Empty State -->
-        <div v-if="displayMemos.length === 0" class="memo-empty-state">
-          <svg v-if="searchQuery" width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="var(--v2-muted)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-            <circle cx="11" cy="11" r="7"/>
-            <line x1="21" y1="21" x2="16.65" y2="16.65"/>
-          </svg>
-          <div class="empty-text">{{ searchQuery ? '没有匹配的备忘录' : '还没有备忘录' }}</div>
-          <button v-if="!searchQuery" class="empty-action-btn" @click="handleNewMemo">
+        <div v-if="displayMemos.length === 0" class="memo-empty-state" :class="{ 'is-search-empty': searchQuery?.trim() }">
+          <div v-if="showEmptyClouds" class="memo-cloud-strip" aria-hidden="true">
+            <svg
+              v-for="n in 3"
+              :key="n"
+              class="px-cloud"
+              :class="`px-cloud-${n}`"
+              width="13"
+              height="5"
+              viewBox="0 0 13 5"
+              shape-rendering="crispEdges"
+            >
+              <rect
+                v-for="(cell, ci) in CLOUD_CELLS"
+                :key="ci"
+                :x="cell.x"
+                :y="cell.y"
+                width="1"
+                height="1"
+              />
+            </svg>
+          </div>
+          <div class="empty-text">{{ searchQuery?.trim() ? '没有匹配的备忘录' : '还没有备忘录' }}</div>
+          <button v-if="!searchQuery?.trim()" class="empty-action-btn" @click="handleNewMemo">
             <PixelIcon name="plus" :size="12" />
             新建一条
           </button>
@@ -470,7 +503,7 @@ function handleCloseCategoryDialog() {
   flex: 1 1 0;
   min-height: 0;
   overflow-y: auto;
-  scrollbar-gutter: stable;
+  scrollbar-gutter: stable both-edges;
   overscroll-behavior: contain;
   padding: 10px 12px 16px;
 }
@@ -652,14 +685,74 @@ function handleCloseCategoryDialog() {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  padding: 48px 20px;
+  gap: 8px;
+  padding: 28px var(--bento-inset);
   text-align: center;
 }
 
+.memo-empty-state.is-search-empty {
+  padding-block: 24px;
+}
+
+/* Calm drifting pixel clouds: only when there are no memos at all */
+.memo-cloud-strip {
+  position: relative;
+  width: 132px;
+  max-width: 100%;
+  height: 22px;
+  margin-inline: auto;
+  pointer-events: none;
+}
+
+.px-cloud {
+  position: absolute;
+  display: block;
+  fill: color-mix(in srgb, var(--v2-secondary) 47%, rgb(var(--v2-surface-rgb)));
+  filter: var(--pixel-outline);
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+  animation: memo-cloud-drift 54s steps(8, end) infinite alternate;
+}
+
+.px-cloud-1 {
+  left: 12px;
+  top: 2px;
+  width: 13px;
+  height: 5px;
+}
+
+.px-cloud-2 {
+  left: calc(50% - 13px);
+  top: 10px;
+  width: 26px;
+  height: 10px;
+  animation-duration: 72s;
+  animation-direction: alternate-reverse;
+}
+
+.px-cloud-3 {
+  right: 12px;
+  top: 2px;
+  width: 13px;
+  height: 5px;
+  animation-duration: 63s;
+}
+
+@keyframes memo-cloud-drift {
+  from { transform: translateX(-4px); }
+  to { transform: translateX(4px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .px-cloud {
+    animation: none;
+  }
+}
+
 .empty-text {
-  font-size: 14px;
-  color: var(--v2-muted);
-  margin-bottom: 16px;
+  font-size: 12px;
+  line-height: var(--empty-copy-line-height);
+  color: var(--v2-secondary);
 }
 
 .empty-action-btn {
@@ -676,7 +769,6 @@ function handleCloseCategoryDialog() {
   font-size: 13px;
   font-weight: 600;
   cursor: pointer;
-  transition: filter 160ms ease, transform 120ms ease;
 }
 
 .empty-action-btn:hover {
@@ -684,7 +776,6 @@ function handleCloseCategoryDialog() {
 }
 
 .empty-action-btn:active {
-  transform: translate3d(0, 1px, 0);
   box-shadow: var(--pixel-bevel-pressed);
 }
 

@@ -8,12 +8,18 @@ const props = withDefaults(
     isDark?: boolean
     active?: boolean
     caption?: string
+    /** 0-based index into dailyMinutes for the ridge peak that should be flagged */
+    selectedIndex?: number | null
+    /** Optional label for the flagged peak (caption / a11y only) */
+    highlightLabel?: string
   }>(),
   {
     focusProgress: 0,
     isDark: false,
     active: false,
     caption: '',
+    selectedIndex: null,
+    highlightLabel: '',
   },
 )
 
@@ -50,6 +56,16 @@ const BOAT_SPRITE = [
   '....m....',
   '.hhhhhhh.',
   '..hhhhh..',
+]
+
+// 6x6 pixel flag planted on the selected ridge peak
+const FLAG_SPRITE = [
+  'mffff.',
+  'mfff..',
+  'mff...',
+  'm.....',
+  'm.....',
+  'm.....',
 ]
 
 const canvasRef = ref<HTMLCanvasElement | null>(null)
@@ -296,7 +312,50 @@ function drawScene() {
     }
   }
 
-  // 5. Shoreline pines & warm town pin-lights
+  // 5. Selected-day ridge peak: calm glow + crisp 6x6 flag
+  const selIdx = props.selectedIndex
+  if (selIdx !== null && selIdx !== undefined && Number.isInteger(selIdx) && selIdx >= 0 && selIdx < src.length) {
+    const anchorX = src.length > 1
+      ? Math.round((selIdx / (src.length - 1)) * (LOGICAL_W - 1))
+      : Math.round(LOGICAL_W / 2)
+    let flagX = Math.max(2, Math.min(LOGICAL_W - 3, anchorX))
+    let flagH = ridgeHeights[flagX] ?? 0
+    // Sit on the local crest so the flag reads as "planted", not floating
+    for (let dx = -3; dx <= 3; dx++) {
+      const x = flagX + dx
+      if (x < 2 || x >= LOGICAL_W - 2) continue
+      if (ridgeHeights[x] > flagH) {
+        flagH = ridgeHeights[x]
+        flagX = x
+      }
+    }
+    const crestY = Math.max(8, HORIZON_Y - Math.round(flagH))
+    const glowY = crestY - 2
+    const glowColor = dark ? [255, 206, 138] : [255, 212, 140]
+    // Subtle radial glow: radius 6px (<= 8px blur), alpha <= 40%
+    for (let dy = -6; dy <= 6; dy++) {
+      for (let dx = -6; dx <= 6; dx++) {
+        const dist = Math.hypot(dx, dy)
+        if (dist > 6.5) continue
+        const falloff = 1 - dist / 6.5
+        setPx(data, flagX + dx, glowY + dy, glowColor[0], glowColor[1], glowColor[2], Math.round(falloff * 96))
+      }
+    }
+    const flagTop = Math.max(0, crestY - FLAG_SPRITE.length)
+    for (let sy = 0; sy < FLAG_SPRITE.length; sy++) {
+      const row = FLAG_SPRITE[sy]
+      for (let sx = 0; sx < row.length; sx++) {
+        const ch = row[sx]
+        if (ch === 'm') {
+          setPx(data, flagX + sx, flagTop + sy, dark ? 214 : 96, dark ? 222 : 84, dark ? 236 : 76)
+        } else if (ch === 'f') {
+          setPx(data, flagX + sx, flagTop + sy, dark ? 240 : 214, dark ? 124 : 80, dark ? 104 : 64)
+        }
+      }
+    }
+  }
+
+  // 6. Shoreline pines & warm town pin-lights
   for (let x = 4; x < LOGICAL_W - 4; x += 7) {
     if (hash2d(x, 41) > 0.42) {
       const treeH = 2 + (x % 3)
@@ -310,7 +369,7 @@ function drawScene() {
     }
   }
 
-  // 6. Focus-progress pixel sailboat on the lake
+  // 7. Focus-progress pixel sailboat on the lake
   const clampedProgress = Math.max(0, Math.min(1, props.focusProgress))
   const boatX = Math.round(28 + clampedProgress * (LOGICAL_W - 68))
   const bobOffset = props.active && (tickPhase & 1) === 1 ? -1 : 0
@@ -357,7 +416,7 @@ function syncAnimationTimer() {
 }
 
 watch(
-  () => [props.dailyMinutes, props.focusProgress, props.isDark, props.active],
+  () => [props.dailyMinutes, props.focusProgress, props.isDark, props.active, props.selectedIndex],
   () => {
     drawScene()
     syncAnimationTimer()
@@ -383,13 +442,14 @@ onUnmounted(() => {
     <div v-if="caption" class="horizon-caption">
       <span class="horizon-dot" aria-hidden="true" />
       <span>{{ caption }}</span>
+      <span v-if="highlightLabel" class="horizon-flag-label mono-num">{{ highlightLabel }}</span>
     </div>
     <canvas
       ref="canvasRef"
       class="horizon-canvas panel-backdrop"
       :width="LOGICAL_W"
       :height="LOGICAL_H"
-      aria-label="像素专注风景带"
+      :aria-label="highlightLabel ? `像素专注风景带 · 已标记 ${highlightLabel}` : '像素专注风景带'"
     />
   </figure>
 </template>
@@ -421,6 +481,16 @@ onUnmounted(() => {
   border-radius: 1px;
   background: var(--v2-accent);
   flex-shrink: 0;
+}
+
+.horizon-flag-label {
+  margin-left: auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--v2-accent);
+  font-size: 10px;
 }
 
 .horizon-canvas {

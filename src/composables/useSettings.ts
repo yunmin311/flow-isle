@@ -85,6 +85,7 @@ export interface Settings {
   notchClickOpensPanel: boolean // 点击刘海/胶囊是否打开面板（关闭则仅快捷键/托盘）
   focusDuration: number
   breakDuration: number
+  dailyPomodoroTarget: number // 每日番茄目标 1~24
   colorMode: ColorMode
   activeThemeId: string
   idleMottos: string[]       // 空闲时轮播的激励语，空数组则用内置默认
@@ -212,6 +213,7 @@ const DEFAULT_SETTINGS: Settings = {
   notchClickOpensPanel: true,
   focusDuration: 25,
   breakDuration: 5,
+  dailyPomodoroTarget: 8,
   colorMode: 'system',
   activeThemeId: 'liquid',
   idleMottos: [],
@@ -265,6 +267,11 @@ function normalizePanelWidth(value: unknown): number {
 function normalizePanelHeight(value: unknown): number {
   const num = typeof value === 'number' && Number.isFinite(value) ? Math.round(value) : 600
   return Math.min(PANEL_HEIGHT_MAX, Math.max(PANEL_HEIGHT_MIN, num))
+}
+
+function normalizeDailyPomodoroTarget(value: unknown): number {
+  const num = typeof value === 'number' && Number.isFinite(value) ? Math.round(value) : DEFAULT_SETTINGS.dailyPomodoroTarget
+  return Math.min(24, Math.max(1, num))
 }
 
 function normalizeEnabledModules(raw: unknown): EnabledModules {
@@ -464,6 +471,7 @@ async function load() {
         enabledModules: normalizeEnabledModules(parsed.enabledModules),
         panelWidth: normalizePanelWidth(parsed.panelWidth),
         panelHeight: normalizePanelHeight(parsed.panelHeight),
+        dailyPomodoroTarget: normalizeDailyPomodoroTarget(parsed.dailyPomodoroTarget),
         ...(legacyOpacity ? { islandOpacity: 0.92, panelOpacity: 0.92, settingsVersion: 2 } : {}),
       }
     } finally {
@@ -577,6 +585,7 @@ function applyExternalSettings(newSettings: Settings) {
     enabledModules: normalizeEnabledModules(newSettings.enabledModules),
     panelWidth: normalizePanelWidth(newSettings.panelWidth),
     panelHeight: normalizePanelHeight(newSettings.panelHeight),
+    dailyPomodoroTarget: normalizeDailyPomodoroTarget(newSettings.dailyPomodoroTarget),
   }
   if (loaded.value && JSON.stringify(settings.value) === JSON.stringify(merged)) {
     return

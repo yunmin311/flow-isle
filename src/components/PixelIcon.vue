@@ -9,6 +9,25 @@ export type PixelIconName =
   | 'chevron-down'
   | 'plus'
   | 'cube'
+  | 'prev'
+  | 'next'
+  | 'play'
+  | 'pause'
+  | 'loading'
+  | 'volume'
+  | 'mute'
+  | 'edit'
+  | 'close'
+  | 'code'
+  | 'wave'
+  | 'drone'
+  | 'planet'
+  | 'star'
+  | 'pill'
+  | 'coffee'
+  | 'note'
+  | 'terminal'
+  | 'link'
 
 withDefaults(defineProps<{ name: PixelIconName; size?: number }>(), {
   size: 16,
@@ -80,6 +99,118 @@ withDefaults(defineProps<{ name: PixelIconName; size?: number }>(), {
       <path d="M10 3.25l5.75 3.25-5.75 3.25L4.25 6.5 10 3.25z" fill="currentColor" fill-opacity="0.14" stroke="none" />
       <path d="M10 3.25l5.75 3.25v7L10 16.75l-5.75-3.25v-7L10 3.25z" />
       <path d="M4.25 6.5L10 9.75l5.75-3.25M10 9.75v7" />
+    </template>
+
+    <!-- Prev Track -->
+    <template v-else-if="name === 'prev'">
+      <path d="M5.5 5v10" />
+      <path d="M15 5.5L8.25 10 15 14.5z" fill="currentColor" fill-opacity="0.14" />
+    </template>
+
+    <!-- Next Track -->
+    <template v-else-if="name === 'next'">
+      <path d="M5 5.5L11.75 10 5 14.5z" fill="currentColor" fill-opacity="0.14" />
+      <path d="M14.5 5v10" />
+    </template>
+
+    <!-- Play -->
+    <template v-else-if="name === 'play'">
+      <path d="M6.5 4.5L16 10l-9.5 5.5z" fill="currentColor" fill-opacity="0.14" />
+    </template>
+
+    <!-- Pause -->
+    <template v-else-if="name === 'pause'">
+      <rect x="5.5" y="4.5" width="4.25" height="11" rx="1.25" fill="currentColor" fill-opacity="0.14" />
+      <rect x="10.25" y="4.5" width="4.25" height="11" rx="1.25" fill="currentColor" fill-opacity="0.14" />
+      <path d="M7.6 5.5v9M12.4 5.5v9" />
+    </template>
+
+    <!-- Loading -->
+    <template v-else-if="name === 'loading'">
+      <circle cx="5" cy="10" r="1.6" fill="currentColor" fill-opacity="0.3" stroke="none" />
+      <circle cx="10" cy="10" r="1.6" fill="currentColor" fill-opacity="0.6" stroke="none" />
+      <circle cx="15" cy="10" r="1.6" fill="currentColor" stroke="none" />
+    </template>
+
+    <!-- Volume -->
+    <template v-else-if="name === 'volume'">
+      <path d="M3.5 7.5h2.75L10 4.5v11l-3.75-3H3.5z" fill="currentColor" fill-opacity="0.14" />
+      <path d="M13 7.75a2.75 2.75 0 0 1 0 4.5M15.25 5.5a6.25 6.25 0 0 1 0 9" />
+    </template>
+
+    <!-- Mute -->
+    <template v-else-if="name === 'mute'">
+      <path d="M3.5 7.5h2.75L10 4.5v11l-3.75-3H3.5z" fill="currentColor" fill-opacity="0.14" />
+      <path d="M13.25 7.75l4 4.5M17.25 7.75l-4 4.5" />
+    </template>
+
+    <!-- Edit (pencil) -->
+    <template v-else-if="name === 'edit'">
+      <path d="M14.25 4.25a1.6 1.6 0 0 1 2.5 2L7.25 15.75 3.5 16.5l.75-3.75z" fill="currentColor" fill-opacity="0.1" />
+      <path d="M12.5 6l2.5 2" />
+    </template>
+
+    <!-- Close -->
+    <template v-else-if="name === 'close'">
+      <path d="M6 6l8 8M14 6l-8 8" />
+    </template>
+
+    <!-- Code -->
+    <template v-else-if="name === 'code'">
+      <path d="M6.75 5.5L2.75 10l4 4.5M13.25 5.5l4 4.5-4 4.5M11.25 4.75l-2.5 10.5" />
+    </template>
+
+    <!-- Wave (equalizer bars) -->
+    <template v-else-if="name === 'wave'">
+      <path d="M4 11.75v4.5M8.25 7.5v8.75M12.25 3.75v12.5M16.25 9.25v7" />
+    </template>
+
+    <!-- Drone (signal rings) -->
+    <template v-else-if="name === 'drone'">
+      <circle cx="10" cy="10" r="1.75" fill="currentColor" stroke="none" />
+      <circle cx="10" cy="10" r="4.75" opacity="0.75" />
+      <circle cx="10" cy="10" r="8" opacity="0.4" />
+    </template>
+
+    <!-- Planet -->
+    <template v-else-if="name === 'planet'">
+      <circle cx="10" cy="10" r="4.5" fill="currentColor" fill-opacity="0.12" />
+      <ellipse cx="10" cy="10" rx="8.25" ry="2.6" transform="rotate(-22 10 10)" opacity="0.75" />
+    </template>
+
+    <!-- Star (four-point) -->
+    <template v-else-if="name === 'star'">
+      <path d="M10 2.5l2 5.5 5.5 2-5.5 2-2 5.5-2-5.5-5.5-2 5.5-2z" fill="currentColor" fill-opacity="0.14" />
+    </template>
+
+    <!-- Pill -->
+    <template v-else-if="name === 'pill'">
+      <rect x="2.8" y="6.25" width="14.4" height="7.5" rx="3.75" fill="currentColor" fill-opacity="0.12" />
+      <path d="M10 6.25v7.5" />
+    </template>
+
+    <!-- Coffee -->
+    <template v-else-if="name === 'coffee'">
+      <path d="M3.75 6.9h9.4v5.9a2.5 2.5 0 0 1-2.5 2.5H6.25a2.5 2.5 0 0 1-2.5-2.5z" fill="currentColor" fill-opacity="0.12" />
+      <path d="M13.15 8.45h2.2a1.9 1.9 0 0 1 0 3.8h-2.2M6.5 3.5v1.25M10.25 3.5v1.25" />
+    </template>
+
+    <!-- Note (music) -->
+    <template v-else-if="name === 'note'">
+      <path d="M7.5 14.7V5l8.75-1.55v9.4" />
+      <circle cx="5.9" cy="14.7" r="1.9" fill="currentColor" fill-opacity="0.14" />
+      <circle cx="14.65" cy="12.85" r="1.9" fill="currentColor" fill-opacity="0.14" />
+    </template>
+
+    <!-- Terminal -->
+    <template v-else-if="name === 'terminal'">
+      <rect x="2.5" y="3.75" width="15" height="11" rx="1.25" fill="currentColor" fill-opacity="0.1" />
+      <path d="M5.6 7.5L8.1 9.4l-2.5 1.85M10.25 11.25H14M6.9 16.75h6.25" />
+    </template>
+
+    <!-- Link -->
+    <template v-else-if="name === 'link'">
+      <path d="M8.5 13.1H6a3.1 3.1 0 0 1 0-6.2h2.5M11.5 6.9H14a3.1 3.1 0 0 1 0 6.2h-2.5M7.25 10h5.5" />
     </template>
   </svg>
 </template>

@@ -12,6 +12,7 @@ import StatNumber from '../components/StatNumber.vue'
 import IsometricHeatmap from '../components/IsometricHeatmap.vue'
 import PixelHorizonBanner from '../components/PixelHorizonBanner.vue'
 import PixelIcon from '../components/PixelIcon.vue'
+import PixelTomatoBadge from '../components/PixelTomatoBadge.vue'
 import { triggerPixelBurstFromEvent, triggerPixelDissolveAtElement } from '../utils/pixelSpark'
 
 type TimeRange = 'today' | 'week' | 'month' | 'all'
@@ -279,11 +280,8 @@ function selectDay(day: { date: string; day: number }) {
   selectedDate.value = selectedDate.value === day.date ? null : day.date
 }
 
-function toggleBadge(item: Achievement, event?: MouseEvent) {
+function toggleBadge(item: Achievement) {
   selectedBadge.value = selectedBadge.value?.id === item.id ? null : item
-  if (item.unlockedAt !== null && selectedBadge.value?.id === item.id) {
-    triggerPixelBurstFromEvent(event, 'gold', 7)
-  }
 }
 
 const weekDays = ['日', '一', '二', '三', '四', '五', '六']
@@ -323,18 +321,60 @@ const isoHeatmapData = computed(() =>
   })),
 )
 
-// Pixel Horizon Banner mountain ridge data (recent 30 days, oldest -> newest)
+// Pixel Horizon Banner mountain ridge data (30-day window, oldest -> newest).
+// The window is anchored to today; when an older heatmap day is selected it shifts
+// back so that day still has a ridge peak to flag.
+const HORIZON_SPAN = 30
+
+function parseLocalDate(dateStr: string): Date {
+  const [y, m, d] = dateStr.split('-').map(Number)
+  return new Date(y, m - 1, d)
+}
+
+const horizonShifted = computed(() => {
+  const sel = selectedDate.value
+  if (!sel) return false
+  const today = new Date()
+  today.setHours(0, 0, 0, 0)
+  const diff = Math.round((today.getTime() - parseLocalDate(sel).getTime()) / 86400000)
+  return diff > HORIZON_SPAN - 1
+})
+
+const horizonEndDate = computed(() => {
+  const today = new Date()
+  today.setHours(0, 0, 0, 0)
+  const sel = selectedDate.value
+  if (!sel || !horizonShifted.value) return today
+  const end = parseLocalDate(sel)
+  end.setDate(end.getDate() + 14)
+  return end.getTime() > today.getTime() ? today : end
+})
+
 const horizonMinutes = computed(() => {
-  const now = new Date()
+  const end = horizonEndDate.value
   const arr: number[] = []
-  for (let i = 29; i >= 0; i--) {
-    const d = new Date(now)
-    d.setDate(d.getDate() - i)
+  for (let i = HORIZON_SPAN - 1; i >= 0; i--) {
+    const d = new Date(end)
+    d.setDate(end.getDate() - i)
     const key = getDateString(d)
     arr.push(allStatsMap.value.get(key)?.focusMinutes ?? 0)
   }
   return arr
 })
+
+const horizonSelectedIndex = computed<number | null>(() => {
+  const sel = selectedDate.value
+  if (!sel) return null
+  const diff = Math.round((horizonEndDate.value.getTime() - parseLocalDate(sel).getTime()) / 86400000)
+  if (diff < 0 || diff > HORIZON_SPAN - 1) return null
+  return HORIZON_SPAN - 1 - diff
+})
+
+const horizonCaption = computed(() =>
+  horizonShifted.value
+    ? '山脊是所选日附近 30 天专注 · 帆船是本轮进度'
+    : '山脊是近 30 天专注 · 帆船是本轮进度',
+)
 
 function handleSelectIsoDate(date: string) {
   selectedDate.value = selectedDate.value === date ? null : date
@@ -496,7 +536,7 @@ function handleSelectIsoDate(date: string) {
       </div>
 
       <!-- Tab 1: FlowIsle Bento Focus Telemetry -->
-      <div v-else key="stats" class="hub-body">
+      <div v-else key="stats" class="hub-body stats-overview">
         <!-- Asymmetric Hero Telemetry Card -->
         <section class="telemetry-hero">
           <div class="telemetry-hero-head">
@@ -615,23 +655,12 @@ function handleSelectIsoDate(date: string) {
           </div>
 
           <!-- 2.5D Isometric Voxel Heatmap -->
-          <div v-else-if="chartMode === 'isometric'" class="iso-deck">
+          <div v-else-if="chartMode === 'isometric'" class="iso-deck" :class="{ 'has-selection': selectedDate }">
             <IsometricHeatmap
               :data="isoHeatmapData"
               :selected-date="selectedDate"
               @select="handleSelectIsoDate"
             />
-            <div v-if="selectedDate" class="day-detail-strip">
-              <div class="day-detail-top">
-                <span class="day-detail-date">{{ selectedDateLabel }}</span>
-                <span class="day-detail-summary mono-num">
-                  {{ selectedStat?.pomodoros ?? 0 }} 番茄 · {{ formatDuration(selectedStat?.focusMinutes ?? 0) }} · {{ selectedStat?.tasksCompleted ?? 0 }} 任务
-                </span>
-              </div>
-              <div v-if="selectedCompletedTitles.length > 0" class="day-detail-tags">
-                <span v-for="(t, i) in selectedCompletedTitles.slice(0, 4)" :key="i" class="day-tag">{{ t }}</span>
-              </div>
-            </div>
           </div>
 
           <!-- Monthly Heatmap Calendar -->
@@ -655,22 +684,22 @@ function handleSelectIsoDate(date: string) {
                 />
               </div>
             </div>
+          </div>
 
-            <div v-if="selectedDate" class="day-detail-strip">
-              <div class="day-detail-top">
-                <span class="day-detail-date">{{ selectedDateLabel }}</span>
-                <span class="day-detail-summary">
-                  {{ selectedStat?.pomodoros ?? 0 }} 番茄 · {{ formatDuration(selectedStat?.focusMinutes ?? 0) }} · {{ selectedStat?.tasksCompleted ?? 0 }} 任务
-                </span>
-              </div>
-              <div v-if="selectedCompletedTitles.length > 0" class="day-detail-tags">
-                <span v-for="(t, i) in selectedCompletedTitles.slice(0, 4)" :key="i" class="day-tag">{{ t }}</span>
-              </div>
-              <div v-else-if="selectedScheduledTasks.length > 0" class="day-detail-tags">
-                <span v-for="t in selectedScheduledTasks.slice(0, 4)" :key="t.id" class="day-tag" :class="{ done: t.done }">
-                  {{ t.done ? '✓' : '·' }} {{ t.title }}
-                </span>
-              </div>
+          <div v-if="chartMode !== 'trend' && selectedDate" class="day-detail-strip">
+            <div class="day-detail-top">
+              <span class="day-detail-date">{{ selectedDateLabel }}</span>
+              <span class="day-detail-summary">
+                {{ selectedStat?.pomodoros ?? 0 }} 番茄 · {{ formatDuration(selectedStat?.focusMinutes ?? 0) }} · {{ selectedStat?.tasksCompleted ?? 0 }} 任务
+              </span>
+            </div>
+            <div v-if="selectedCompletedTitles.length > 0" class="day-detail-tags">
+              <span v-for="(t, i) in selectedCompletedTitles.slice(0, 4)" :key="i" class="day-tag">{{ t }}</span>
+            </div>
+            <div v-else-if="chartMode === 'heatmap' && selectedScheduledTasks.length > 0" class="day-detail-tags">
+              <span v-for="t in selectedScheduledTasks.slice(0, 4)" :key="t.id" class="day-tag" :class="{ done: t.done }">
+                {{ t.done ? '✓' : '·' }} {{ t.title }}
+              </span>
             </div>
           </div>
         </section>
@@ -710,7 +739,8 @@ function handleSelectIsoDate(date: string) {
                 pinned: currentPinnedId === item.id,
               }"
               :title="`${item.name} · ${item.description}（${item.rewardLabel}）`"
-              @click="toggleBadge(item, $event)"
+              :aria-pressed="selectedBadge?.id === item.id"
+              @click="toggleBadge(item)"
             >
               <img
                 v-if="selectedCompanion.badges[item.id]"
@@ -737,6 +767,7 @@ function handleSelectIsoDate(date: string) {
                 type="button"
                 class="ach-pin-btn"
                 :class="{ active: currentPinnedId === selectedBadge.id }"
+                :aria-pressed="currentPinnedId === selectedBadge.id"
                 @click="handleQuickPinFromStats(selectedBadge, $event)"
               >
                 {{ currentPinnedId === selectedBadge.id ? '已佩戴 ✓' : `戴给${currentCompanionName}` }}
@@ -762,13 +793,27 @@ function handleSelectIsoDate(date: string) {
           </div>
         </section>
 
+        <!-- Heatmap views already show the selected day inside the rhythm card. -->
+        <Transition v-if="chartMode === 'trend'" name="day-metrics-fade" mode="out-in">
+          <div v-if="selectedDate" :key="selectedDate" class="day-metrics-strip">
+            <span class="day-metrics-date">{{ selectedDateLabel }}</span>
+            <span class="day-metrics-items">
+              <PixelTomatoBadge :count="selectedStat?.pomodoros ?? 0" compact title="当日番茄" />
+              <span class="day-metric mono-num">{{ formatDuration(selectedStat?.focusMinutes ?? 0) }}</span>
+              <span class="day-metric mono-num">{{ selectedStat?.tasksCompleted ?? 0 }} 任务</span>
+            </span>
+          </div>
+        </Transition>
+
         <!-- Data-driven Day/Night Pixel Horizon Landscape Banner -->
         <PixelHorizonBanner
           :daily-minutes="horizonMinutes"
           :focus-progress="timerProgress"
           :is-dark="resolvedColorMode === 'dark'"
           :active="timerRunning"
-          caption="山脊是近 30 天专注 · 帆船是本轮进度"
+          :selected-index="horizonSelectedIndex"
+          :highlight-label="selectedDate ? selectedDateLabel : ''"
+          :caption="horizonCaption"
         />
       </div>
     </Transition>
@@ -813,7 +858,7 @@ function handleSelectIsoDate(date: string) {
   border: 1px solid color-mix(in srgb, var(--v2-accent) 22%, var(--v2-line));
   box-shadow: var(--floating-pill-shadow);
   transform: translate3d(calc(var(--seg-index, 0) * 100%), 0, 0);
-  transition: transform 220ms cubic-bezier(0.22, 1.06, 0.36, 1);
+  transition: transform 150ms var(--panel-touch-ease);
   pointer-events: none;
   z-index: 0;
 }
@@ -862,12 +907,16 @@ function handleSelectIsoDate(date: string) {
   flex: 1 1 0;
   min-height: 0;
   overflow-y: auto;
-  scrollbar-gutter: stable;
+  scrollbar-gutter: stable both-edges;
   display: flex;
   flex-direction: column;
   gap: 10px;
-  padding: 0 2px 16px 0;
+  padding-bottom: 16px;
   overscroll-behavior: contain;
+}
+
+.stats-overview {
+  gap: 8px;
 }
 
 .hub-body > * {
@@ -914,7 +963,7 @@ function handleSelectIsoDate(date: string) {
   display: flex;
   flex-direction: column;
   gap: 12px;
-  padding: 13px 14px;
+  padding: 13px var(--bento-inset);
   border-radius: 15px;
   border: 1px solid var(--v2-line-soft);
   background:
@@ -1023,17 +1072,18 @@ function handleSelectIsoDate(date: string) {
 .rhythm-card {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 12px 13px;
+  gap: 8px;
+  padding: 12px var(--bento-inset);
   border-radius: 14px;
-  border: 1px solid var(--v2-line-soft);
-  background: var(--v2-surface);
-  box-shadow: inset 0 1px 0 var(--v2-specular);
+  border: 1px solid var(--card-border);
+  background: var(--card-bg);
+  box-shadow: var(--card-hairline);
   flex-shrink: 0;
 }
 
 .rhythm-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
@@ -1045,14 +1095,15 @@ function handleSelectIsoDate(date: string) {
   padding: 2px;
   border-radius: 8px;
   background: var(--ui-well);
+  white-space: nowrap;
 }
 
 .rhythm-tab {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 3px 9px;
-  border: 0;
+  padding: 2px 8px;
+  border: 1px solid transparent;
   border-radius: 6px;
   background: transparent;
   color: var(--v2-muted);
@@ -1062,11 +1113,17 @@ function handleSelectIsoDate(date: string) {
   cursor: pointer;
 }
 
+.rhythm-tab:hover {
+  background: var(--ui-hover);
+  color: var(--v2-ink);
+}
+
 .rhythm-tab.active {
-  background: var(--v2-surface);
+  background: var(--active-surface-bg);
+  border-color: var(--active-border);
   color: var(--v2-ink);
   font-weight: 650;
-  box-shadow: 0 1px 3px var(--v2-shadow);
+  box-shadow: var(--active-edge-highlight);
 }
 
 .rhythm-sub,
@@ -1079,6 +1136,8 @@ function handleSelectIsoDate(date: string) {
   display: inline-flex;
   align-items: center;
   gap: 5px;
+  margin-inline-start: auto;
+  white-space: nowrap;
 }
 
 .mini-nav-btn {
@@ -1207,7 +1266,8 @@ function handleSelectIsoDate(date: string) {
 .heat-cell.intensity-3 { background: var(--v2-accent); }
 
 .heat-cell.selected {
-  border-color: var(--v2-accent);
+  border-color: var(--active-border);
+  box-shadow: var(--active-edge-highlight);
 }
 
 .day-number {
@@ -1238,9 +1298,13 @@ function handleSelectIsoDate(date: string) {
   background: var(--v2-on-accent);
 }
 
+/* The footer can still preview a different date while the selected day has its own detail. */
+.iso-deck.has-selection:not(:has(.iso-cell.is-hovered:not(.is-selected))) :deep(.iso-readout) {
+  visibility: hidden;
+}
+
 .day-detail-strip {
-  margin-top: 8px;
-  padding: 8px 10px;
+  padding: 6px var(--bento-inset);
   border-radius: 9px;
   background: var(--ui-well);
   display: flex;
@@ -1250,7 +1314,8 @@ function handleSelectIsoDate(date: string) {
 
 .day-detail-top {
   display: flex;
-  align-items: center;
+  flex-wrap: wrap;
+  align-items: baseline;
   justify-content: space-between;
   gap: 6px;
   font-size: 11px;
@@ -1289,16 +1354,68 @@ function handleSelectIsoDate(date: string) {
   color: var(--v2-break);
 }
 
+/* Compact selected-day summary beside the ridge in trend view */
+.day-metrics-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px var(--bento-inset);
+  border-radius: 10px;
+  border: 1px solid var(--card-border);
+  background: var(--card-bg);
+  box-shadow: var(--card-hairline);
+  font-size: 11px;
+  color: var(--v2-secondary);
+  flex-shrink: 0;
+}
+
+.day-metrics-date {
+  font-weight: 650;
+  color: var(--v2-ink);
+  white-space: nowrap;
+}
+
+.day-metrics-items {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.day-metric {
+  font-size: 10.5px;
+  color: var(--v2-secondary);
+  white-space: nowrap;
+}
+
+.day-metrics-fade-enter-active,
+.day-metrics-fade-leave-active {
+  transition: opacity 150ms ease;
+}
+
+.day-metrics-fade-enter-from,
+.day-metrics-fade-leave-to {
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .day-metrics-fade-enter-active,
+  .day-metrics-fade-leave-active {
+    transition: none;
+  }
+}
+
 /* Companion Milestone Bridge Card */
 .achievements-card {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 11px 12px;
+  padding: 11px var(--bento-inset);
   border-radius: 13px;
-  border: 1px solid var(--v2-line-soft);
-  background: var(--v2-surface);
-  box-shadow: inset 0 1px 0 var(--v2-specular);
+  border: 1px solid var(--card-border);
+  background: var(--card-bg);
+  box-shadow: var(--card-hairline);
   flex-shrink: 0;
 }
 
@@ -1357,64 +1474,78 @@ function handleSelectIsoDate(date: string) {
 
 .ach-crest-slot {
   position: relative;
+  display: grid;
+  place-items: center;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  min-width: 0;
   aspect-ratio: 1;
-  padding: 2px;
+  padding: 4px;
+  box-sizing: border-box;
   border-radius: 8px;
-  border: 1px solid var(--v2-line-soft);
+  border: 1px solid var(--card-border);
   background: var(--ui-well);
-  display: flex;
-  align-items: center;
-  justify-content: center;
   cursor: pointer;
-  transition: border-color 140ms ease, background-color 140ms ease, transform 120ms ease;
-}
-
-.ach-crest-slot:hover {
-  border-color: color-mix(in srgb, var(--v2-accent) 34%, var(--v2-line));
-  transform: translateY(-1px);
 }
 
 .ach-crest-slot.unlocked {
   background: var(--v2-surface);
-  border-color: color-mix(in srgb, var(--v2-accent) 24%, var(--v2-line));
+  border-color: var(--card-hover-border);
+  box-shadow: var(--card-hairline);
 }
 
-.ach-crest-slot.selected {
-  border-color: var(--v2-accent);
-  background: var(--v2-accent-soft);
+@media (hover: hover) and (pointer: fine) {
+  .ach-crest-slot:hover {
+    border-color: var(--card-hover-border);
+  }
 }
 
-.ach-crest-slot.pinned {
-  border-color: var(--v2-accent);
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--v2-accent) 28%, transparent);
+.ach-crest-slot:is(.selected, .pinned) {
+  background: var(--active-surface-bg);
+  border-color: var(--active-border);
+  box-shadow: var(--active-edge-highlight);
 }
 
 .ach-crest-img {
+  display: block;
   width: 24px;
   height: 24px;
-  display: block;
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
   image-rendering: pixelated;
-  filter: grayscale(0.9) opacity(0.4);
-  transition: filter 160ms ease;
+  filter: grayscale(1) opacity(0.42);
 }
 
 .ach-crest-slot.unlocked .ach-crest-img {
-  filter: none;
+  filter: var(--pixel-outline);
 }
 
 .ach-crest-fallback {
   font-size: 11px;
+  line-height: 1;
   color: var(--v2-muted);
 }
 
+.ach-crest-slot.unlocked::before,
 .ach-pin-dot {
   position: absolute;
-  top: 2px;
-  right: 2px;
-  width: 5px;
-  height: 5px;
-  border-radius: 1px;
+  inset-block-start: 3px;
+  width: 2px;
+  height: 2px;
   background: var(--v2-accent);
+  pointer-events: none;
+}
+
+.ach-crest-slot.unlocked::before {
+  content: '';
+  inset-inline-start: 3px;
+  opacity: 0.64;
+  box-shadow: 2px 1px 0 var(--active-catchlight);
+}
+
+.ach-pin-dot {
+  inset-inline-end: 3px;
+  box-shadow: -2px 0 0 var(--v2-accent), 0 2px 0 var(--v2-accent);
 }
 
 .ach-detail {
@@ -1461,8 +1592,15 @@ function handleSelectIsoDate(date: string) {
   flex-shrink: 0;
 }
 
+.ach-pin-btn:hover {
+  border-color: var(--active-border);
+  box-shadow: var(--active-edge-highlight);
+}
+
 .ach-pin-btn.active {
   background: var(--v2-accent);
+  border-color: var(--active-fill-border);
+  box-shadow: var(--active-fill-highlight);
   color: var(--v2-on-accent);
 }
 
@@ -1470,14 +1608,14 @@ function handleSelectIsoDate(date: string) {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  padding: 6px 9px;
+  padding: 6px var(--bento-inset);
   border-radius: 8px;
   background: var(--ui-well);
 }
 
 .ach-next-copy {
   display: flex;
-  align-items: center;
+  align-items: baseline;
   justify-content: space-between;
   gap: 6px;
   font-size: 10.5px;
@@ -1498,13 +1636,13 @@ function handleSelectIsoDate(date: string) {
 }
 
 .ach-next-meter {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) max-content;
   align-items: center;
-  gap: 7px;
+  column-gap: 8px;
 }
 
 .ach-next-bar {
-  flex: 1;
   height: 4px;
   border-radius: 2px;
   background: color-mix(in srgb, var(--v2-line) 75%, transparent);
@@ -1515,13 +1653,20 @@ function handleSelectIsoDate(date: string) {
   display: block;
   height: 100%;
   background: var(--v2-accent);
-  transition: width 240ms ease;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .ach-next-bar > span {
+    transition: width 150ms var(--panel-touch-ease);
+  }
 }
 
 .ach-next-nums {
   font-size: 10px;
+  line-height: 1.2;
+  white-space: nowrap;
   font-weight: 650;
-  color: var(--v2-muted);
+  color: var(--v2-secondary);
   font-variant-numeric: tabular-nums;
 }
 
@@ -1540,13 +1685,13 @@ function handleSelectIsoDate(date: string) {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  padding: 12px 13px;
+  padding: 12px var(--bento-inset);
   border-radius: 14px;
-  border: 1px solid var(--v2-line-soft);
+  border: 1px solid var(--card-border);
   background:
     radial-gradient(ellipse at 92% 10%, var(--v2-glow), transparent 64%),
-    var(--v2-surface);
-  box-shadow: inset 0 1px 0 var(--v2-specular);
+    var(--card-bg);
+  box-shadow: var(--card-hairline);
   flex-shrink: 0;
 }
 
@@ -1664,7 +1809,7 @@ function handleSelectIsoDate(date: string) {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 10px 11px;
+  padding: 10px var(--bento-inset);
   border-radius: 13px;
   border: 1px solid var(--v2-line-soft);
   background: var(--v2-surface);
@@ -1938,6 +2083,10 @@ function handleSelectIsoDate(date: string) {
 .counter-vanish-leave-to {
   opacity: 0;
   transform: scale(0.95);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hub-tab-thumb { transition: none; }
 }
 
 @media (max-width: 349px) {

@@ -262,6 +262,18 @@ const activeReadout = computed(() => {
   stroke-width: 1;
 }
 
+.is-selected .face-left,
+.is-selected .face-right {
+  stroke: var(--v2-ink);
+  stroke-width: 0.9;
+}
+
+.is-selected .face-wire {
+  fill: color-mix(in srgb, var(--v2-accent) 18%, transparent);
+  stroke: var(--v2-accent);
+  stroke-width: 1.1;
+}
+
 .iso-footer {
   display: flex;
   align-items: center;

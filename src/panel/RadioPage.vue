@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { computed, ref, watch, onDeactivated } from 'vue'
 import PixelSlider from '../components/PixelSlider.vue'
-import { useRadio, type StationCategory, type RadioStation } from '../composables/useRadio'
+import { useRadio, type StationCategory, type StationIcon, type RadioStation } from '../composables/useRadio'
 import { triggerPixelBurstFromEvent } from '../utils/pixelSpark'
 import BackButton from './BackButton.vue'
 import StatNumber from '../components/StatNumber.vue'
+import PixelIcon, { type PixelIconName } from '../components/PixelIcon.vue'
 import PixelSceneStrip, { type PixelSceneVariant } from '../components/PixelSceneStrip.vue'
 import { useSettings } from '../composables/useSettings'
 
@@ -57,18 +58,36 @@ const activeCategoryStations = computed(() =>
   stations.value.filter(s => s.category === activeCategory.value),
 )
 
+// 场景只跟随正在播放的电台；浏览其它分类标签不应改变背景
 const radioSceneVariant = computed<PixelSceneVariant>(() => {
   const haystack = (
     (currentStation.value?.category ?? '')
     + ' '
     + (currentStation.value?.name ?? '')
     + ' '
-    + activeCategory.value
+    + (currentStation.value?.id ?? '')
   ).toLowerCase()
   if (/rain|noise|storm|ocean|wave|water|雨|白噪|海|雷|风/.test(haystack)) return 'rain'
   if (/lofi|lo-fi|jazz|night|city|synth|chill|爵士|夜|城|电音|蒸汽/.test(haystack)) return 'city'
   return 'meadow'
 })
+
+const playIcon = computed<PixelIconName>(() => (loading.value ? 'loading' : playing.value ? 'pause' : 'play'))
+
+const STATION_ICONS: Record<StationIcon, PixelIconName> = {
+  code: 'code',
+  wave: 'wave',
+  drone: 'drone',
+  planet: 'planet',
+  star: 'star',
+  pill: 'pill',
+  folder: 'folder',
+  coffee: 'coffee',
+  jazz: 'note',
+  spy: 'search',
+  hacker: 'terminal',
+  link: 'link',
+}
 
 function stepStation(delta: -1 | 1) {
   const list = stations.value
@@ -210,16 +229,10 @@ const SPECTRUM_BARS = [42, 76, 58, 92, 66, 84, 52, 96, 70, 82, 48, 64]
       <span class="radio-heading">专注电台</span>
       <div class="tuner-steppers" role="group" aria-label="快速切台">
         <button type="button" class="step-btn" title="上一台" aria-label="上一台" @click="stepStation(-1)">
-          <svg width="12" height="12" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
-            <rect x="2.5" y="3.5" width="1.8" height="9" rx="0.9" />
-            <path d="M12.8 3.7a.8.8 0 0 0-1.22-.68L5.3 7.32a.8.8 0 0 0 0 1.36l6.28 4.3a.8.8 0 0 0 1.22-.68V3.7z" />
-          </svg>
+          <PixelIcon name="prev" :size="12" />
         </button>
         <button type="button" class="step-btn" title="下一台" aria-label="下一台" @click="stepStation(1)">
-          <svg width="12" height="12" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
-            <path d="M3.2 3.7a.8.8 0 0 1 1.22-.68l6.28 4.3a.8.8 0 0 1 0 1.36l-6.28 4.3A.8.8 0 0 1 3.2 12.3V3.7z" />
-            <rect x="11.7" y="3.5" width="1.8" height="9" rx="0.9" />
-          </svg>
+          <PixelIcon name="next" :size="12" />
         </button>
       </div>
       <button
@@ -270,30 +283,10 @@ const SPECTRUM_BARS = [42, 76, 58, 92, 66, 84, 52, 96, 70, 82, 48, 64]
             :disabled="!currentStation"
             @click="!playing && triggerPixelBurstFromEvent($event, 'accent', 7); toggle()"
           >
-            <svg v-if="loading" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-              <circle cx="7" cy="12" r="1.8" opacity="0.35" />
-              <circle cx="12" cy="12" r="1.8" opacity="0.65" />
-              <circle cx="17" cy="12" r="1.8" />
-            </svg>
-            <svg v-else-if="playing" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-              <rect x="7" y="5" width="3.5" height="14" rx="1" />
-              <rect x="13.5" y="5" width="3.5" height="14" rx="1" />
-            </svg>
-            <svg v-else viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-              <path d="M8 5.4v13.2a1 1 0 0 0 1.5.86l10.6-6.6a1 1 0 0 0 0-1.72L9.5 4.54A1 1 0 0 0 8 5.4Z" />
-            </svg>
+            <PixelIcon :name="playIcon" :size="19" />
           </button>
           <div class="volume-row">
-            <svg class="vol-icon" width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="square" stroke-linejoin="miter" aria-hidden="true">
-              <path d="M2.25 6h2.75l3.25-2.75v9.5L5 10H2.25V6z" />
-              <template v-if="volume === 0">
-                <path d="M11 6l3 4M14 6l-3 4" />
-              </template>
-              <template v-else>
-                <path d="M11 6.25a2.6 2.6 0 0 1 0 3.5" />
-                <path v-if="volume > 45" d="M13 4.25a5.2 5.2 0 0 1 0 7.5" />
-              </template>
-            </svg>
+            <PixelIcon class="vol-icon" :name="volume === 0 ? 'mute' : 'volume'" :size="16" />
             <PixelSlider
               :min="0"
               :max="100"
@@ -385,61 +378,7 @@ const SPECTRUM_BARS = [42, 76, 58, 92, 66, 84, 52, 96, 70, 82, 48, 64]
           @click="switchStation(station.id)"
         >
           <div class="item-icon">
-            <svg v-if="station.icon === 'code'" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="square" stroke-linejoin="miter">
-              <polyline points="5.5 4.5 2.25 8 5.5 11.5" />
-              <polyline points="10.5 4.5 13.75 8 10.5 11.5" />
-              <line x1="9" y1="3.75" x2="7" y2="12.25" />
-            </svg>
-            <svg v-else-if="station.icon === 'wave'" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="square">
-              <line x1="3.25" y1="9.5" x2="3.25" y2="13" opacity="0.75" />
-              <line x1="6.5" y1="6" x2="6.5" y2="13" />
-              <line x1="9.75" y1="3" x2="9.75" y2="13" />
-              <line x1="13" y1="7.5" x2="13" y2="13" opacity="0.8" />
-            </svg>
-            <svg v-else-if="station.icon === 'drone'" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45">
-              <circle cx="8" cy="8" r="1.4" fill="currentColor" stroke="none" />
-              <circle cx="8" cy="8" r="3.8" opacity="0.75" />
-              <circle cx="8" cy="8" r="6.2" opacity="0.38" />
-            </svg>
-            <svg v-else-if="station.icon === 'planet'" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
-              <circle cx="8" cy="8" r="3.6" />
-              <ellipse cx="8" cy="8" rx="6.6" ry="2.1" transform="rotate(-22 8 8)" opacity="0.75" />
-            </svg>
-            <svg v-else-if="station.icon === 'star'" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="miter">
-              <path d="M8 2l1.6 4.4L14 8l-4.4 1.6L8 14l-1.6-4.4L2 8l4.4-1.6Z" />
-            </svg>
-            <svg v-else-if="station.icon === 'pill'" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.55">
-              <rect x="2.25" y="5" width="11.5" height="6" rx="3" />
-              <line x1="8" y1="5" x2="8" y2="11" />
-            </svg>
-            <svg v-else-if="station.icon === 'coffee'" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="square">
-              <path d="M3 5.5h7.5v4.75a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5.5z" />
-              <path d="M10.5 6.75h1.75a1.5 1.5 0 0 1 0 3H10.5" />
-              <path d="M5.25 2.75v1M8.25 2.75v1" opacity="0.7" />
-            </svg>
-            <svg v-else-if="station.icon === 'jazz'" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="square">
-              <path d="M6 11.75V4l7-1.25v7.5" />
-              <circle cx="4.75" cy="11.75" r="1.5" />
-              <circle cx="11.75" cy="10.25" r="1.5" />
-            </svg>
-            <svg v-else-if="station.icon === 'spy'" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="square">
-              <circle cx="7" cy="7" r="4.25" />
-              <line x1="10.25" y1="10.25" x2="13.75" y2="13.75" />
-            </svg>
-            <svg v-else-if="station.icon === 'hacker'" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="square" stroke-linejoin="miter">
-              <rect x="2" y="3" width="12" height="8.75" rx="1" />
-              <polyline points="4.5 6 6.5 7.5 4.5 9" />
-              <line x1="8" y1="9" x2="11" y2="9" />
-              <line x1="5.5" y1="13.5" x2="10.5" y2="13.5" />
-            </svg>
-            <svg v-else-if="station.icon === 'link'" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="square">
-              <path d="M6.75 10.5H4.75a2.5 2.5 0 0 1 0-5h2" />
-              <path d="M9.25 5.5h2a2.5 2.5 0 0 1 0 5h-2" />
-              <line x1="5.75" y1="8" x2="10.25" y2="8" />
-            </svg>
-            <svg v-else viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="square">
-              <path d="M2.25 4a1.25 1.25 0 0 1 1.25-1.25h3l1.5 1.5h4.5a1.25 1.25 0 0 1 1.25 1.25v6.25a1.25 1.25 0 0 1-1.25 1.25h-9a1.25 1.25 0 0 1-1.25-1.25V4z" />
-            </svg>
+            <PixelIcon :name="STATION_ICONS[station.icon] ?? 'folder'" :size="15" />
             <div v-if="currentStation?.id === station.id && playing" class="playing-indicator">
               <span /><span /><span />
             </div>
@@ -476,10 +415,7 @@ const SPECTRUM_BARS = [42, 76, 58, 92, 66, 84, 52, 96, 70, 82, 48, 64]
               title="重命名（双击名称也可）"
               @click="startRename(station, $event)"
             >
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M12 20h9" />
-                <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" />
-              </svg>
+              <PixelIcon name="edit" :size="12" />
             </button>
             <button
               type="button"
@@ -487,9 +423,7 @@ const SPECTRUM_BARS = [42, 76, 58, 92, 66, 84, 52, 96, 70, 82, 48, 64]
               title="删除"
               @click="removeStation(station.id, $event)"
             >
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
-                <path d="M18 6 6 18M6 6l12 12" />
-              </svg>
+              <PixelIcon name="close" :size="12" />
             </button>
           </div>
         </button>
@@ -637,7 +571,11 @@ const SPECTRUM_BARS = [42, 76, 58, 92, 66, 84, 52, 96, 70, 82, 48, 64]
   padding: 0 9px;
   cursor: pointer;
   flex-shrink: 0;
-  transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease;
+  transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease, transform 120ms ease;
+}
+
+.import-btn:active:not(:disabled) {
+  transform: translate3d(0, 1px, 0);
 }
 
 .import-btn:not(.ghost):not(:disabled) {
@@ -1112,11 +1050,15 @@ const SPECTRUM_BARS = [42, 76, 58, 92, 66, 84, 52, 96, 70, 82, 48, 64]
   justify-content: center;
   gap: 3px;
   white-space: nowrap;
-  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease, transform 120ms ease;
 }
 
 .channel-tab:hover {
   color: var(--v2-ink);
+}
+
+.channel-tab:active {
+  transform: scale(0.97);
 }
 
 .channel-tab.active {
@@ -1415,5 +1357,17 @@ const SPECTRUM_BARS = [42, 76, 58, 92, 66, 84, 52, 96, 70, 82, 48, 64]
 .drawer-pop-leave-to {
   opacity: 0;
   transform: translateY(-4px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .channel-tab,
+  .import-btn {
+    transition: none;
+  }
+
+  .channel-tab:active,
+  .import-btn:active:not(:disabled) {
+    transform: none;
+  }
 }
 </style>

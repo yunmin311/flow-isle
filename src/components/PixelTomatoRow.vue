@@ -47,20 +47,43 @@ TOMATO_GRID.forEach((row, y) => {
   }
 })
 
-const clampedTarget = computed(() => Math.min(12, Math.max(4, Math.round(props.target))))
+// 目标值直接支持用户配置的 1..24（不再强制抬到 4 个起）
+const clampedTarget = computed(() => {
+  const raw = Number(props.target)
+  return Number.isFinite(raw) ? Math.min(24, Math.max(1, Math.round(raw))) : 8
+})
 const safeCompleted = computed(() => Math.max(0, Math.floor(props.completed)))
 
-const slots = computed(() => {
+const MAX_ICONS_PER_ROW = 12
+
+type SlotState = 'done' | 'active-focus' | 'active-break' | 'pending'
+
+const rows = computed(() => {
   const total = Math.max(clampedTarget.value, safeCompleted.value + (props.active ? 1 : 0))
-  const visible = Math.min(12, total)
-  return Array.from({ length: visible }, (_, idx) => {
-    if (idx < safeCompleted.value) return 'done' as const
-    if (idx === safeCompleted.value && props.active) {
-      return props.phase === 'break' ? ('active-break' as const) : ('active-focus' as const)
-    }
-    return 'pending' as const
-  })
+  if (total <= MAX_ICONS_PER_ROW) return [buildSlots(0, total)]
+  // 目标 > 12：均分成多行紧凑排列，每行不超过 12 个，宽度不超过 340px 面板
+  const rowCount = Math.ceil(total / MAX_ICONS_PER_ROW)
+  const perRow = Math.ceil(total / rowCount)
+  const result: SlotState[][] = []
+  for (let start = 0; start < total; start += perRow) {
+    result.push(buildSlots(start, Math.min(perRow, total - start)))
+  }
+  return result
 })
+
+const isWrapped = computed(() => rows.value.length > 1)
+const iconSize = computed(() => (isWrapped.value ? Math.max(12, Math.round(props.size * 0.82)) : props.size))
+
+function buildSlots(start: number, count: number): SlotState[] {
+  return Array.from({ length: count }, (_, offset) => {
+    const idx = start + offset
+    if (idx < safeCompleted.value) return 'done'
+    if (idx === safeCompleted.value && props.active) {
+      return props.phase === 'break' ? 'active-break' : 'active-focus'
+    }
+    return 'pending'
+  })
+}
 
 const tooltipText = computed(() =>
   `今日已完成 ${safeCompleted.value} / ${clampedTarget.value} 个番茄${props.active ? (props.phase === 'break' ? ' · 休息中' : ' · 正在专注') : ''}`,
@@ -70,34 +93,41 @@ const tooltipText = computed(() =>
 <template>
   <div
     class="pixel-tomato-row"
+    :class="{ 'is-wrapped': isWrapped }"
     role="img"
     :aria-label="tooltipText"
     :title="tooltipText"
   >
     <span
-      v-for="(state, idx) in slots"
-      :key="idx"
-      class="tomato-slot"
-      :class="`is-${state}`"
+      v-for="(row, rowIndex) in rows"
+      :key="rowIndex"
+      class="tomato-row-line"
     >
-      <svg
-        class="tomato-svg"
-        :width="size"
-        :height="size"
-        viewBox="0 0 10 10"
-        shape-rendering="crispEdges"
-        aria-hidden="true"
+      <span
+        v-for="(state, idx) in row"
+        :key="idx"
+        class="tomato-slot"
+        :class="`is-${state}`"
       >
-        <rect
-          v-for="(cell, ci) in TOMATO_CELLS"
-          :key="ci"
-          :x="cell.x"
-          :y="cell.y"
-          width="1"
-          height="1"
-          :class="`t-${cell.kind}`"
-        />
-      </svg>
+        <svg
+          class="tomato-svg"
+          :width="iconSize"
+          :height="iconSize"
+          viewBox="0 0 10 10"
+          shape-rendering="crispEdges"
+          aria-hidden="true"
+        >
+          <rect
+            v-for="(cell, ci) in TOMATO_CELLS"
+            :key="ci"
+            :x="cell.x"
+            :y="cell.y"
+            width="1"
+            height="1"
+            :class="`t-${cell.kind}`"
+          />
+        </svg>
+      </span>
     </span>
     <span class="tomato-ratio mono-num">{{ safeCompleted }}/{{ clampedTarget }}</span>
   </div>
@@ -109,7 +139,30 @@ const tooltipText = computed(() =>
   align-items: center;
   gap: 5px;
   min-width: 0;
+  max-width: 100%;
   flex-wrap: nowrap;
+}
+
+.tomato-row-line {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+
+/* 目标 > 12：多行紧凑排列，完成度读数独占一行，避免 340px 面板下横向溢出 */
+.pixel-tomato-row.is-wrapped {
+  flex-direction: column;
+  gap: 3px;
+}
+
+.pixel-tomato-row.is-wrapped .tomato-row-line {
+  gap: 3px;
+  justify-content: center;
+}
+
+.pixel-tomato-row.is-wrapped .tomato-ratio {
+  margin-left: 0;
 }
 
 .tomato-slot {

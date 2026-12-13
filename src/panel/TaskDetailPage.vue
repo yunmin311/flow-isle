@@ -7,6 +7,7 @@ import { getCategoryColor } from '../composables/useMemos'
 import CalendarDatePicker from './CalendarDatePicker.vue'
 import RepeatPicker from './RepeatPicker.vue'
 import BackButton from './BackButton.vue'
+import PixelTomatoBadge from '../components/PixelTomatoBadge.vue'
 import { triggerPixelBurstFromEvent } from '../utils/pixelSpark'
 
 const props = defineProps<{ taskId: string }>()
@@ -276,10 +277,7 @@ onBeforeUnmount(() => {
         </div>
 
         <!-- Pomodoro count -->
-        <div class="pomodoro-count" title="专注次数">
-          <span class="pomo-dot" aria-hidden="true"></span>
-          <span>{{ task!.pomodoroCount }}</span>
-        </div>
+        <PixelTomatoBadge class="pomodoro-count" :count="task!.pomodoroCount" title="专注次数" />
 
         <!-- Timer or play button -->
         <div v-if="activeTaskId === task!.id && !activeSubtaskId" class="timer-inline" @click.stop>
@@ -382,6 +380,14 @@ onBeforeUnmount(() => {
         <div class="subtask-section">
           <div class="section-label-row">
             <span class="section-label">子任务</span>
+            <PixelTomatoBadge
+              v-if="task!.subtasks.length > 0"
+              :subtasks-done="task!.subtasks.filter(s => s.completed).length"
+              :subtasks-total="task!.subtasks.length"
+              compact
+              title="子任务进度"
+            />
+            <span class="section-label-spacer" />
             <button class="add-subtask-btn" @click.stop="handleFocusOrAddSubtask">
               <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
               添加
@@ -404,7 +410,7 @@ onBeforeUnmount(() => {
                 <svg v-if="sub.completed" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M20 6L9 17l-5-5"/></svg>
               </button>
               <span class="subtask-title" :class="{ 'line-through': sub.completed }">{{ sub.title }}</span>
-              <span v-if="sub.pomodoroCount > 0" class="subtask-pomodoro"><span class="pomo-dot" aria-hidden="true"></span><span>{{ sub.pomodoroCount }}</span></span>
+              <PixelTomatoBadge v-if="sub.pomodoroCount > 0" class="subtask-pomodoro" :count="sub.pomodoroCount" compact title="专注次数" />
               <button
                 class="subtask-play-btn"
                 :class="{ active: activeSubtaskId === sub.id }"
@@ -675,8 +681,6 @@ onBeforeUnmount(() => {
 }
 
 .pomodoro-count {
-  font-size: 12px;
-  color: var(--v2-muted);
   flex-shrink: 0;
   white-space: nowrap;
 }
@@ -962,13 +966,9 @@ onBeforeUnmount(() => {
   gap: 4px;
 }
 
-.pomo-dot {
-  display: inline-block;
-  width: 5px;
-  height: 5px;
-  border-radius: 1px;
-  background: var(--focus-color);
-  flex-shrink: 0;
+.section-label-spacer {
+  flex: 1;
+  min-width: 0;
 }
 
 .add-subtask-btn {
@@ -1061,8 +1061,6 @@ onBeforeUnmount(() => {
 }
 
 .subtask-pomodoro {
-  font-size: 10px;
-  color: var(--v2-muted);
   flex-shrink: 0;
 }
 

@@ -126,6 +126,9 @@ const filteredFiles = computed(() => {
   )
 })
 
+// Restrained sandbar pier scene: only when the shelf is truly empty (never on search-no-results)
+const showFilePier = computed(() => fileRecords.value.length === 0 && !(props.searchQuery ?? '').trim())
+
 async function handleCopyFile(item: StashedFileItem, event?: MouseEvent) {
   const ok = await copyFile(item.id)
   if (!ok) {
@@ -343,11 +346,11 @@ async function handleClearUnpinned() {
 
       <p v-if="error" class="clip-error" role="alert">{{ error }}</p>
 
-      <div v-if="filteredRecords.length === 0" class="clip-empty">
+      <div v-if="filteredRecords.length === 0" class="clip-empty" :class="{ 'is-search-empty': searchQuery?.trim() }">
         <p class="clip-empty-title">
           {{ (searchQuery ?? '').trim() ? '没有匹配的剪贴板记录' : enabled ? '复制任意文本、链接或代码后会自动出现在这里' : '已暂停记录剪贴板文本' }}
         </p>
-        <p class="clip-empty-sub">仅保存在本机 · 最多保留 40 条未置顶记录（7 天）· 置顶项永久保留</p>
+        <p v-if="!searchQuery?.trim()" class="clip-empty-sub">仅保存在本机 · 最多保留 40 条未置顶记录（7 天）· 置顶项永久保留</p>
       </div>
 
       <TransitionGroup
@@ -436,11 +439,37 @@ async function handleClearUnpinned() {
 
       <p v-if="fileError" class="clip-error" role="alert">{{ fileError }}</p>
 
-      <div v-if="filteredFiles.length === 0" class="clip-empty">
+      <div v-if="filteredFiles.length === 0" class="clip-empty" :class="{ 'is-search-empty': searchQuery?.trim() }">
+        <div v-if="showFilePier" class="pier-scene" aria-hidden="true">
+          <svg class="pier-svg" width="192" height="48" viewBox="0 0 96 24" shape-rendering="crispEdges">
+            <g class="pier-waves pier-waves-a">
+              <rect x="8" y="17" width="5" height="1" />
+              <rect x="34" y="17" width="4" height="1" />
+              <rect x="58" y="17" width="6" height="1" />
+              <rect x="84" y="17" width="4" height="1" />
+            </g>
+            <g class="pier-waves pier-waves-b">
+              <rect x="20" y="20" width="4" height="1" />
+              <rect x="46" y="20" width="5" height="1" />
+              <rect x="72" y="20" width="4" height="1" />
+              <rect x="2" y="22" width="3" height="1" />
+              <rect x="88" y="22" width="3" height="1" />
+            </g>
+            <rect class="pier-sand" x="0" y="13" width="26" height="3" />
+            <rect class="pier-sand-shade" x="0" y="16" width="22" height="1" />
+            <rect class="pier-post" x="24" y="12" width="2" height="8" />
+            <rect class="pier-post" x="40" y="12" width="2" height="8" />
+            <rect class="pier-post" x="56" y="12" width="2" height="8" />
+            <rect class="pier-post" x="70" y="9" width="2" height="11" />
+            <rect class="pier-deck" x="18" y="10" width="54" height="2" />
+            <rect class="pier-deck-shade" x="18" y="12" width="54" height="1" />
+            <rect class="pier-deck-glint" x="59" y="10" width="5" height="1" />
+          </svg>
+        </div>
         <p class="clip-empty-title">
           {{ (searchQuery ?? '').trim() ? '没有匹配的暂存文件' : '还没有暂存文件' }}
         </p>
-        <p class="clip-empty-sub">从桌面或文件夹把任意文件拖到顶部灵动岛，即可自动收入这里</p>
+        <p v-if="!searchQuery?.trim()" class="clip-empty-sub">从桌面或文件夹把任意文件拖到顶部灵动岛，即可自动收入这里</p>
       </div>
 
       <TransitionGroup
@@ -550,10 +579,10 @@ async function handleClearUnpinned() {
   width: calc((100% - 4px) / var(--seg-count, 3));
   border-radius: 8px;
   background: var(--v2-surface);
-  border: 1px solid color-mix(in srgb, var(--v2-accent) 22%, var(--v2-line));
-  box-shadow: var(--floating-pill-shadow);
+  border: 1px solid var(--active-border);
+  box-shadow: var(--active-edge-highlight);
   transform: translate3d(calc(var(--seg-index, 0) * 100%), 0, 0);
-  transition: transform 220ms cubic-bezier(0.22, 1.06, 0.36, 1);
+  transition: transform var(--panel-touch-duration) var(--panel-touch-ease);
   pointer-events: none;
   z-index: 0;
 }
@@ -642,11 +671,11 @@ async function handleClearUnpinned() {
   flex: 1 1 0;
   min-height: 0;
   overflow-y: auto;
-  scrollbar-gutter: stable;
+  scrollbar-gutter: stable both-edges;
   display: flex;
   flex-direction: column;
   gap: 9px;
-  padding: 0 2px 16px 0;
+  padding-block-end: 16px;
   overscroll-behavior: contain;
 }
 
@@ -658,11 +687,11 @@ async function handleClearUnpinned() {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 9px 10px;
+  padding: 9px var(--bento-inset);
   border-radius: 13px;
-  background: var(--v2-surface);
-  border: 1px solid var(--v2-line-soft);
-  box-shadow: inset 0 1px 0 var(--v2-specular);
+  background: var(--card-bg);
+  border: 1px solid var(--card-border);
+  box-shadow: var(--card-hairline);
   flex-shrink: 0;
 }
 
@@ -714,7 +743,6 @@ async function handleClearUnpinned() {
   background: color-mix(in srgb, var(--v2-ink) 8%, transparent);
   cursor: pointer;
   flex-shrink: 0;
-  transition: background-color 160ms ease, border-color 160ms ease;
 }
 
 .clip-switch::after {
@@ -728,16 +756,16 @@ async function handleClearUnpinned() {
   background: var(--v2-surface);
   border: 1px solid var(--v2-line);
   box-shadow: var(--pixel-keycap);
-  transition: transform 200ms cubic-bezier(0.22, 1.08, 0.36, 1), background-color 160ms ease;
 }
 
 .clip-switch:checked {
   background: var(--v2-accent);
-  border-color: color-mix(in srgb, #000 16%, var(--v2-accent));
+  border-color: var(--active-fill-border);
+  box-shadow: var(--active-fill-highlight);
 }
 
 .clip-switch:checked::after {
-  transform: translate3d(14px, 0, 0);
+  transform: translateX(14px);
   background: var(--v2-on-accent);
   border-color: transparent;
 }
@@ -804,6 +832,7 @@ async function handleClearUnpinned() {
 
 .clip-filter-chip.active {
   background: var(--v2-accent);
+  box-shadow: inset 0 0 0 1px var(--active-fill-border), var(--active-fill-highlight);
   color: var(--v2-on-accent);
   font-weight: 600;
 }
@@ -861,25 +890,111 @@ async function handleClearUnpinned() {
 }
 
 .clip-empty {
-  padding: 20px 14px;
+  display: grid;
+  justify-items: center;
+  row-gap: 4px;
+  padding: 16px var(--bento-inset);
   text-align: center;
   border-radius: 13px;
-  border: 1px solid var(--v2-line-soft);
-  background: var(--v2-surface);
-  box-shadow: inset 0 1px 0 var(--v2-specular);
+  border: 1px solid var(--card-border);
+  background: var(--card-bg);
+  box-shadow: var(--card-hairline);
+}
+
+.clip-empty.is-search-empty {
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
 }
 
 .clip-empty-title {
-  margin: 0 0 6px;
+  margin: 0;
   font-size: 12px;
+  line-height: var(--empty-copy-line-height);
   font-weight: 500;
   color: var(--v2-secondary);
 }
 
 .clip-empty-sub {
   margin: 0;
-  font-size: 10.5px;
-  color: var(--v2-muted);
+  max-inline-size: 30em;
+  font-size: 11px;
+  line-height: var(--empty-copy-line-height);
+  color: var(--v2-secondary);
+}
+
+/* Empty FileShelf: restrained sandbar pier (no crates, no gamification) */
+.pier-scene {
+  display: flex;
+  justify-content: center;
+  max-width: 100%;
+  margin-block-end: 3px;
+  margin-inline: auto;
+  pointer-events: none;
+}
+
+.pier-svg {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+
+.pier-waves {
+  fill: color-mix(in srgb, var(--v2-accent) 58%, transparent);
+}
+
+.pier-waves-a {
+  animation: pier-wave-a 9s steps(6, end) infinite alternate;
+}
+
+.pier-waves-b {
+  animation: pier-wave-b 12s steps(6, end) infinite alternate;
+}
+
+.pier-sand {
+  fill: color-mix(in srgb, #d9c9a3 78%, transparent);
+}
+
+.pier-sand-shade {
+  fill: color-mix(in srgb, #b9a684 70%, transparent);
+}
+
+.pier-deck {
+  fill: var(--v2-secondary);
+  filter: var(--pixel-outline);
+}
+
+.pier-deck-glint {
+  fill: color-mix(in srgb, var(--v2-accent) 58%, var(--v2-secondary));
+}
+
+.pier-deck-shade {
+  fill: color-mix(in srgb, var(--v2-muted) 60%, transparent);
+}
+
+.pier-post {
+  fill: color-mix(in srgb, var(--v2-muted) 78%, transparent);
+}
+
+@keyframes pier-wave-a {
+  from { transform: translateX(-3px); }
+  to { transform: translateX(3px); }
+}
+
+@keyframes pier-wave-b {
+  from { transform: translateX(3px); }
+  to { transform: translateX(-3px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .clip-tab-thumb { transition: none; }
+
+  .pier-waves-a,
+  .pier-waves-b {
+    animation: none;
+  }
 }
 
 .file-drop-banner {
