@@ -450,22 +450,32 @@ async function load() {
     const raw = await readTextFile(SETTINGS_FILE, { baseDir: BaseDirectory.AppData })
     const parsed = JSON.parse(raw) as Partial<Settings>
     const legacyOpacity = (parsed.settingsVersion ?? 1) < 2
-    settings.value = {
-      ...DEFAULT_SETTINGS,
-      ...parsed,
-      emailAccounts: migrateEmailAccounts(parsed),
-      colorMode: normalizeColorMode(parsed.colorMode),
-      panelGlass: normalizePanelGlass(parsed.panelGlass),
-      glassRefraction: parsed.glassRefraction !== false,
-      unreadBadgeMode: normalizeUnreadBadgeMode(parsed.unreadBadgeMode),
-      hideInFullscreen: parsed.hideInFullscreen !== false,
-      enabledModules: normalizeEnabledModules(parsed.enabledModules),
-      panelWidth: normalizePanelWidth(parsed.panelWidth),
-      panelHeight: normalizePanelHeight(parsed.panelHeight),
-      ...(legacyOpacity ? { islandOpacity: 0.92, panelOpacity: 0.92, settingsVersion: 2 } : {}),
+    suppressEmit = true
+    try {
+      settings.value = {
+        ...DEFAULT_SETTINGS,
+        ...parsed,
+        emailAccounts: migrateEmailAccounts(parsed),
+        colorMode: normalizeColorMode(parsed.colorMode),
+        panelGlass: normalizePanelGlass(parsed.panelGlass),
+        glassRefraction: parsed.glassRefraction !== false,
+        unreadBadgeMode: normalizeUnreadBadgeMode(parsed.unreadBadgeMode),
+        hideInFullscreen: parsed.hideInFullscreen !== false,
+        enabledModules: normalizeEnabledModules(parsed.enabledModules),
+        panelWidth: normalizePanelWidth(parsed.panelWidth),
+        panelHeight: normalizePanelHeight(parsed.panelHeight),
+        ...(legacyOpacity ? { islandOpacity: 0.92, panelOpacity: 0.92, settingsVersion: 2 } : {}),
+      }
+    } finally {
+      suppressEmit = false
     }
   } catch {
-    settings.value = { ...DEFAULT_SETTINGS }
+    suppressEmit = true
+    try {
+      settings.value = { ...DEFAULT_SETTINGS }
+    } finally {
+      suppressEmit = false
+    }
   }
   loaded.value = true
   // Sync autoLaunch with OS autostart state
@@ -493,14 +503,49 @@ function save() {
   })
 }
 
-watch(settings, () => {
-  if (suppressEmit) {
-    suppressEmit = false
-    return
-  }
+// 滑杆拖动期间仅在单次同步写入内抑制落盘/广播，绝不阻塞非滑杆设置（如显示方式/边缘停靠）的即时同步
+let suppressLiveMutation = false
+let hasUncommittedLivePatch = false
+let persistFlushScheduled = false
+
+function flushPersistAndEmit() {
+  persistFlushScheduled = false
+  if (!loaded.value) return
+  hasUncommittedLivePatch = false
   save()
   emit('settings-changed', settings.value)
-}, { deep: true })
+}
+
+function schedulePersistAndEmit() {
+  if (!loaded.value || persistFlushScheduled) return
+  persistFlushScheduled = true
+  queueMicrotask(() => {
+    if (persistFlushScheduled) flushPersistAndEmit()
+  })
+}
+
+/** 拖动中调用：仅更新内存并立即应用本地 CSS 预览，不触发落盘和跨窗口广播 */
+export function updateSettingsLive(patch: Partial<Settings>) {
+  hasUncommittedLivePatch = true
+  suppressLiveMutation = true
+  try {
+    Object.assign(settings.value, patch)
+  } finally {
+    suppressLiveMutation = false
+  }
+  applyThemeToDOM()
+}
+
+/** 拖动结束（change / pointerup / 失焦 / 页面切换）调用：一次性持久化并广播 */
+export function commitSettings() {
+  if (!hasUncommittedLivePatch) return
+  flushPersistAndEmit()
+}
+
+watch(settings, () => {
+  if (suppressEmit || suppressLiveMutation) return
+  schedulePersistAndEmit()
+}, { deep: true, flush: 'sync' })
 
 watch(() => settings.value.autoLaunch, (val) => {
   if (!loaded.value) return
@@ -537,8 +582,12 @@ function applyExternalSettings(newSettings: Settings) {
     return
   }
   suppressEmit = true
-  settings.value = merged
-  loaded.value = true
+  try {
+    settings.value = merged
+    loaded.value = true
+  } finally {
+    suppressEmit = false
+  }
 }
 
 export function useSettings() {
@@ -554,5 +603,5 @@ export function useSettings() {
     applyThemeToDOM()
   }
 
-  return { settings, settingsReady: loaded, activeTheme, resolvedColorMode: resolvedColorModeRef, applyThemeToDOM, applyExternalSettings, resetSettings }
+  return { settings, settingsReady: loaded, activeTheme, resolvedColorMode: resolvedColorModeRef, applyThemeToDOM, applyExternalSettings, resetSettings, updateSettingsLive, commitSettings }
 }

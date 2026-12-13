@@ -3,6 +3,8 @@ import { computed, ref, watch, nextTick, onMounted, onUnmounted, onActivated, on
 import { invoke } from '@tauri-apps/api/core'
 import {
   useSettings,
+  updateSettingsLive,
+  commitSettings,
   presetThemes,
   PANEL_SIZE_PRESETS,
   PANEL_WIDTH_MIN,
@@ -12,6 +14,7 @@ import {
   type ColorMode,
   type IslandDisplayMode,
   type PanelGlass,
+  type Settings,
   type UnreadBadgeMode,
 } from '../composables/useSettings'
 import { useNotifications } from '../composables/useNotifications'
@@ -305,6 +308,25 @@ watch(
 const showAbout = ref(false)
 const isRecording = ref(false)
 
+// 滑杆拖动期间仅预览内存态，松手/失焦/离开设置页时统一落盘，绝不阻塞显示方式等非滑杆开关
+type LiveSliderKey = 'islandOpacity' | 'panelOpacity' | 'islandScale' | 'panelWidth' | 'panelHeight'
+
+const sliderPatches: Record<LiveSliderKey, (value: number) => Partial<Settings>> = {
+  islandOpacity: value => ({ islandOpacity: value }),
+  panelOpacity: value => ({ panelOpacity: value }),
+  islandScale: value => ({ islandScale: value }),
+  panelWidth: value => ({ panelWidth: value }),
+  panelHeight: value => ({ panelHeight: value }),
+}
+
+function onSliderInput(key: LiveSliderKey, event: Event) {
+  updateSettingsLive(sliderPatches[key](Number((event.target as HTMLInputElement).value)))
+}
+
+function onWindowReleaseCommit() {
+  commitSettings()
+}
+
 const colorModeOptions: Array<{ id: ColorMode; label: string }> = [
   { id: 'dark', label: '深色' },
   { id: 'light', label: '浅色' },
@@ -476,6 +498,9 @@ function unbindRecordListeners() {
 
 onMounted(() => {
   bindRecordListeners()
+  window.addEventListener('pointerup', onWindowReleaseCommit, true)
+  window.addEventListener('pointercancel', onWindowReleaseCommit, true)
+  window.addEventListener('blur', onWindowReleaseCommit)
   syncMottoDraft()
   if (settings.value.autoCheckUpdates) {
     void checkForkUpdate(false)
@@ -488,11 +513,16 @@ onActivated(() => {
 })
 
 onDeactivated(() => {
+  commitSettings()
   resetRecording()
   unbindRecordListeners()
 })
 
 onUnmounted(() => {
+  commitSettings()
+  window.removeEventListener('pointerup', onWindowReleaseCommit, true)
+  window.removeEventListener('pointercancel', onWindowReleaseCommit, true)
+  window.removeEventListener('blur', onWindowReleaseCommit)
   unbindRecordListeners()
 })
 </script>
@@ -907,7 +937,10 @@ onUnmounted(() => {
           max="1"
           step="0.01"
           :style="{ '--slider-pct': `${Math.round(((Math.max(0.2, settings.islandOpacity) - 0.2) / 0.8) * 100)}%` }"
-          v-model.number="settings.islandOpacity"
+          :value="settings.islandOpacity"
+          @input="onSliderInput('islandOpacity', $event)"
+          @change="commitSettings()"
+          @keyup="commitSettings()"
         />
         <span class="opacity-value"><StatNumber :value="Math.round(settings.islandOpacity * 100)" unit="%" :size="16" inline /></span>
       </div>
@@ -920,7 +953,10 @@ onUnmounted(() => {
           max="1"
           step="0.01"
           :style="{ '--slider-pct': `${Math.round(((Math.max(0.2, settings.panelOpacity) - 0.2) / 0.8) * 100)}%` }"
-          v-model.number="settings.panelOpacity"
+          :value="settings.panelOpacity"
+          @input="onSliderInput('panelOpacity', $event)"
+          @change="commitSettings()"
+          @keyup="commitSettings()"
         />
         <span class="opacity-value"><StatNumber :value="Math.round(settings.panelOpacity * 100)" unit="%" :size="16" inline /></span>
       </div>
@@ -934,7 +970,10 @@ onUnmounted(() => {
           max="1.5"
           step="0.1"
           :style="{ '--slider-pct': `${Math.round(((settings.islandScale - 0.5) / 1.0) * 100)}%` }"
-          v-model.number="settings.islandScale"
+          :value="settings.islandScale"
+          @input="onSliderInput('islandScale', $event)"
+          @change="commitSettings()"
+          @keyup="commitSettings()"
         />
         <span class="opacity-value"><StatNumber :value="Math.round(settings.islandScale * 100)" unit="%" :size="16" inline /></span>
       </div>
@@ -968,9 +1007,10 @@ onUnmounted(() => {
           :max="PANEL_WIDTH_MAX"
           step="4"
           :style="{ '--slider-pct': `${Math.round(((settings.panelWidth - PANEL_WIDTH_MIN) / (PANEL_WIDTH_MAX - PANEL_WIDTH_MIN)) * 100)}%` }"
-          v-model.number="settings.panelWidth"
-          @input="syncPanelWindowSize(false)"
-          @change="syncPanelWindowSize(true)"
+          :value="settings.panelWidth"
+          @input="onSliderInput('panelWidth', $event); syncPanelWindowSize(false)"
+          @change="syncPanelWindowSize(true); commitSettings()"
+          @keyup="syncPanelWindowSize(true); commitSettings()"
         />
         <span class="opacity-value"><StatNumber :value="settings.panelWidth" :size="16" inline /></span>
       </div>
@@ -983,9 +1023,10 @@ onUnmounted(() => {
           :max="PANEL_HEIGHT_MAX"
           step="4"
           :style="{ '--slider-pct': `${Math.round(((settings.panelHeight - PANEL_HEIGHT_MIN) / (PANEL_HEIGHT_MAX - PANEL_HEIGHT_MIN)) * 100)}%` }"
-          v-model.number="settings.panelHeight"
-          @input="syncPanelWindowSize(false)"
-          @change="syncPanelWindowSize(true)"
+          :value="settings.panelHeight"
+          @input="onSliderInput('panelHeight', $event); syncPanelWindowSize(false)"
+          @change="syncPanelWindowSize(true); commitSettings()"
+          @keyup="syncPanelWindowSize(true); commitSettings()"
         />
         <span class="opacity-value"><StatNumber :value="settings.panelHeight" :size="16" inline /></span>
       </div>
