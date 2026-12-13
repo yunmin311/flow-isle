@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import PixelSlider from './PixelSlider.vue'
 import type { TimerPhase } from '../composables/useTimer'
 import type { IslandQuickTask } from '../composables/useTimerBridge'
 import type { IslandFilePreview } from '../composables/useFileShelf'
@@ -120,8 +121,7 @@ function clipKindLabel(kind: IslandClipPreview['kind']): string {
   return '文本'
 }
 
-function onVolumeInput(event: Event) {
-  const value = Number((event.target as HTMLInputElement).value)
+function onVolumeInput(value: number) {
   if (Number.isFinite(value)) emit('setRadioVolume', value)
 }
 </script>
@@ -472,13 +472,12 @@ function onVolumeInput(event: Event) {
               <path d="M2 4.5H4.2L6.8 2.4V9.6L4.2 7.5H2V4.5Z" fill="currentColor" />
               <path d="M8.4 4.2C9.1 4.9 9.1 7.1 8.4 7.8" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" />
             </svg>
-            <input
-              type="range"
-              class="radio-vol-slider"
-              min="0"
-              max="100"
-              step="2"
-              :value="effectiveVolume"
+            <PixelSlider
+              size="compact"
+              :min="0"
+              :max="100"
+              :step="2"
+              :model-value="effectiveVolume"
               aria-label="电台音量"
               @input="onVolumeInput"
             />
@@ -1383,14 +1382,6 @@ function onVolumeInput(event: Event) {
 
 .vol-icon {
   flex-shrink: 0;
-}
-
-.radio-vol-slider {
-  flex: 1;
-  min-width: 0;
-  height: 4px;
-  accent-color: var(--v2-accent);
-  cursor: pointer;
 }
 
 .vol-num {

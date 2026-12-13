@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref, watch } from 'vue'
+import PixelSlider from './PixelSlider.vue'
 import PanelApp from '../panel/PanelApp.vue'
 import { useSettings, presetThemes, type PanelGlass } from '../composables/useSettings'
 import { useDailyStats } from '../composables/useDailyStats'
@@ -310,13 +311,13 @@ onUnmounted(() => {
             <span>面板不透明度</span>
             <span class="mono-num">{{ Math.round(settings.panelOpacity * 100) }}%</span>
           </label>
-          <input
-            v-model.number="settings.panelOpacity"
-            type="range"
-            min="0.25"
-            max="1"
-            step="0.01"
-            class="ctrl-slider"
+          <PixelSlider
+            tone="stage"
+            v-model="settings.panelOpacity"
+            :min="0.25"
+            :max="1"
+            :step="0.01"
+            aria-label="面板不透明度"
           />
         </div>
 
@@ -480,11 +481,6 @@ onUnmounted(() => {
   background: rgba(207, 142, 109, 0.28);
   border-color: rgba(207, 142, 109, 0.72);
   color: #f8f9fb;
-}
-
-.ctrl-slider {
-  width: 100%;
-  accent-color: #cf8e6d;
 }
 
 .ctrl-swatches {

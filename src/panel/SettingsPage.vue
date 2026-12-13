@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch, nextTick, onMounted, onUnmounted, onActivated, onDeactivated } from 'vue'
+import PixelSlider from '../components/PixelSlider.vue'
 import { invoke } from '@tauri-apps/api/core'
 import {
   useSettings,
@@ -319,8 +320,8 @@ const sliderPatches: Record<LiveSliderKey, (value: number) => Partial<Settings>>
   panelHeight: value => ({ panelHeight: value }),
 }
 
-function onSliderInput(key: LiveSliderKey, event: Event) {
-  updateSettingsLive(sliderPatches[key](Number((event.target as HTMLInputElement).value)))
+function onSliderInput(key: LiveSliderKey, value: number) {
+  updateSettingsLive(sliderPatches[key](value))
 }
 
 function onWindowReleaseCommit() {
@@ -930,50 +931,41 @@ onUnmounted(() => {
       <div class="section-title">外观</div>
       <div class="slider-row">
         <label class="slider-label">灵动岛不透明度</label>
-        <input
-          type="range"
-          class="opacity-slider"
-          min="0.2"
-          max="1"
-          step="0.01"
-          :style="{ '--slider-pct': `${Math.round(((Math.max(0.2, settings.islandOpacity) - 0.2) / 0.8) * 100)}%` }"
-          :value="settings.islandOpacity"
+        <PixelSlider
+          :min="0.2"
+          :max="1"
+          :step="0.01"
+          :model-value="settings.islandOpacity"
+          aria-label="灵动岛不透明度"
           @input="onSliderInput('islandOpacity', $event)"
-          @change="commitSettings()"
-          @keyup="commitSettings()"
+          @commit="commitSettings()"
         />
         <span class="opacity-value"><StatNumber :value="Math.round(settings.islandOpacity * 100)" unit="%" :size="16" inline /></span>
       </div>
       <div class="slider-row">
         <label class="slider-label">面板不透明度</label>
-        <input
-          type="range"
-          class="opacity-slider"
-          min="0.2"
-          max="1"
-          step="0.01"
-          :style="{ '--slider-pct': `${Math.round(((Math.max(0.2, settings.panelOpacity) - 0.2) / 0.8) * 100)}%` }"
-          :value="settings.panelOpacity"
+        <PixelSlider
+          :min="0.2"
+          :max="1"
+          :step="0.01"
+          :model-value="settings.panelOpacity"
+          aria-label="面板不透明度"
           @input="onSliderInput('panelOpacity', $event)"
-          @change="commitSettings()"
-          @keyup="commitSettings()"
+          @commit="commitSettings()"
         />
         <span class="opacity-value"><StatNumber :value="Math.round(settings.panelOpacity * 100)" unit="%" :size="16" inline /></span>
       </div>
       <div class="opacity-hint">20% = 极透轻玻璃，100% = 完全实心不透底</div>
       <div class="slider-row">
         <label class="slider-label">灵动岛大小</label>
-        <input
-          type="range"
-          class="opacity-slider"
-          min="0.5"
-          max="1.5"
-          step="0.1"
-          :style="{ '--slider-pct': `${Math.round(((settings.islandScale - 0.5) / 1.0) * 100)}%` }"
-          :value="settings.islandScale"
+        <PixelSlider
+          :min="0.5"
+          :max="1.5"
+          :step="0.1"
+          :model-value="settings.islandScale"
+          aria-label="灵动岛大小"
           @input="onSliderInput('islandScale', $event)"
-          @change="commitSettings()"
-          @keyup="commitSettings()"
+          @commit="commitSettings()"
         />
         <span class="opacity-value"><StatNumber :value="Math.round(settings.islandScale * 100)" unit="%" :size="16" inline /></span>
       </div>
@@ -1000,33 +992,27 @@ onUnmounted(() => {
       </div>
       <div class="slider-row">
         <label class="slider-label">面板宽度</label>
-        <input
-          type="range"
-          class="opacity-slider"
+        <PixelSlider
           :min="PANEL_WIDTH_MIN"
           :max="PANEL_WIDTH_MAX"
-          step="4"
-          :style="{ '--slider-pct': `${Math.round(((settings.panelWidth - PANEL_WIDTH_MIN) / (PANEL_WIDTH_MAX - PANEL_WIDTH_MIN)) * 100)}%` }"
-          :value="settings.panelWidth"
+          :step="4"
+          :model-value="settings.panelWidth"
+          aria-label="面板宽度"
           @input="onSliderInput('panelWidth', $event); syncPanelWindowSize(false)"
-          @change="syncPanelWindowSize(true); commitSettings()"
-          @keyup="syncPanelWindowSize(true); commitSettings()"
+          @commit="syncPanelWindowSize(true); commitSettings()"
         />
         <span class="opacity-value"><StatNumber :value="settings.panelWidth" :size="16" inline /></span>
       </div>
       <div class="slider-row">
         <label class="slider-label">面板高度</label>
-        <input
-          type="range"
-          class="opacity-slider"
+        <PixelSlider
           :min="PANEL_HEIGHT_MIN"
           :max="PANEL_HEIGHT_MAX"
-          step="4"
-          :style="{ '--slider-pct': `${Math.round(((settings.panelHeight - PANEL_HEIGHT_MIN) / (PANEL_HEIGHT_MAX - PANEL_HEIGHT_MIN)) * 100)}%` }"
-          :value="settings.panelHeight"
+          :step="4"
+          :model-value="settings.panelHeight"
+          aria-label="面板高度"
           @input="onSliderInput('panelHeight', $event); syncPanelWindowSize(false)"
-          @change="syncPanelWindowSize(true); commitSettings()"
-          @keyup="syncPanelWindowSize(true); commitSettings()"
+          @commit="syncPanelWindowSize(true); commitSettings()"
         />
         <span class="opacity-value"><StatNumber :value="settings.panelHeight" :size="16" inline /></span>
       </div>
@@ -1816,38 +1802,6 @@ onUnmounted(() => {
   font-size: 10.5px;
   line-height: 1.4;
   color: var(--v2-muted);
-}
-
-.opacity-slider {
-  flex: 1;
-  min-width: 0;
-  appearance: none;
-  height: 6px;
-  border-radius: 2px;
-  background-image:
-    repeating-linear-gradient(
-      90deg,
-      transparent 0 10px,
-      var(--v2-surface) 10px 13px
-    ),
-    linear-gradient(
-      90deg,
-      var(--v2-accent) 0 var(--slider-pct, 50%),
-      color-mix(in srgb, var(--v2-ink) 12%, transparent) var(--slider-pct, 50%) 100%
-    );
-  outline: none;
-  cursor: pointer;
-}
-
-.opacity-slider::-webkit-slider-thumb {
-  appearance: none;
-  width: 10px;
-  height: 14px;
-  border-radius: 2px;
-  background: var(--v2-accent);
-  border: 1px solid color-mix(in srgb, #000 18%, var(--v2-accent));
-  cursor: pointer;
-  box-shadow: var(--pixel-bevel-sm);
 }
 
 .opacity-value {

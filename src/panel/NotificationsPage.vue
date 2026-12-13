@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onActivated, onDeactivated, onMounted, onUnmounted, ref, watch } from 'vue'
+import PixelSlider from '../components/PixelSlider.vue'
 import { invoke } from '@tauri-apps/api/core'
 import { open } from '@tauri-apps/plugin-shell'
 import { writeText } from '@tauri-apps/plugin-clipboard-manager'
@@ -312,8 +313,7 @@ async function refreshVolume() {
   }
 }
 
-async function onVolumeInput(event: Event) {
-  const v = Number((event.target as HTMLInputElement).value)
+async function onVolumeInput(v: number) {
   sysVolume.value = v
   if (applying) return
   applying = true
@@ -426,13 +426,11 @@ onUnmounted(() => {
             <path v-if="sysVolume > 45" d="M13 4.25a5.2 5.2 0 0 1 0 7.5" />
           </svg>
         </button>
-        <input
-          type="range"
-          class="volume-slider"
-          min="0"
-          max="100"
-          :value="sysVolume"
-          :style="{ '--volume': `${sysMuted ? 0 : sysVolume}%` }"
+        <PixelSlider
+          :min="0"
+          :max="100"
+          :model-value="sysVolume"
+          aria-label="系统音量"
           @input="onVolumeInput"
         />
         <span class="volume-value">
@@ -874,40 +872,6 @@ onUnmounted(() => {
 .mute-btn.active {
   color: var(--v2-accent);
   background: color-mix(in srgb, var(--v2-accent) 12%, transparent);
-}
-
-.volume-slider {
-  flex: 1;
-  min-width: 0;
-  -webkit-appearance: none;
-  appearance: none;
-  height: 6px;
-  border-radius: 2px;
-  background-image:
-    repeating-linear-gradient(
-      90deg,
-      transparent 0 10px,
-      var(--v2-surface) 10px 13px
-    ),
-    linear-gradient(
-      90deg,
-      var(--v2-accent) 0 var(--volume, 0%),
-      color-mix(in srgb, var(--v2-ink) 12%, transparent) var(--volume, 0%) 100%
-    );
-  outline: none;
-  cursor: pointer;
-}
-
-.volume-slider::-webkit-slider-thumb {
-  -webkit-appearance: none;
-  appearance: none;
-  width: 10px;
-  height: 14px;
-  border-radius: 2px;
-  background: var(--v2-accent);
-  border: 1px solid color-mix(in srgb, #000 18%, var(--v2-accent));
-  box-shadow: var(--pixel-bevel-sm);
-  cursor: pointer;
 }
 
 .volume-value {

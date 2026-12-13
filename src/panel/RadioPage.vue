@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch, onDeactivated } from 'vue'
+import PixelSlider from '../components/PixelSlider.vue'
 import { useRadio, type StationCategory, type RadioStation } from '../composables/useRadio'
 import { triggerPixelBurstFromEvent } from '../utils/pixelSpark'
 import BackButton from './BackButton.vue'
@@ -293,15 +294,12 @@ const SPECTRUM_BARS = [42, 76, 58, 92, 66, 84, 52, 96, 70, 82, 48, 64]
                 <path v-if="volume > 45" d="M13 4.25a5.2 5.2 0 0 1 0 7.5" />
               </template>
             </svg>
-            <input
-              type="range"
-              class="volume-slider"
-              min="0"
-              max="100"
-              :value="volume"
-              :style="{ '--volume': `${volume}%` }"
+            <PixelSlider
+              :min="0"
+              :max="100"
+              :model-value="volume"
               aria-label="电台音量"
-              @input="setVolume(Number(($event.target as HTMLInputElement).value))"
+              @input="setVolume"
             />
             <span class="vol-value"><StatNumber :value="volume" :size="16" inline /></span>
           </div>
@@ -836,45 +834,6 @@ const SPECTRUM_BARS = [42, 76, 58, 92, 66, 84, 52, 96, 70, 82, 48, 64]
   color: var(--v2-secondary);
   flex-shrink: 0;
   image-rendering: pixelated;
-}
-
-.volume-slider {
-  flex: 1;
-  min-width: 0;
-  -webkit-appearance: none;
-  appearance: none;
-  height: 6px;
-  background-image:
-    repeating-linear-gradient(
-      90deg,
-      transparent 0 10px,
-      var(--v2-surface) 10px 13px
-    ),
-    linear-gradient(
-      90deg,
-      var(--v2-accent) 0 var(--volume, 0%),
-      color-mix(in srgb, var(--v2-ink) 12%, transparent) var(--volume, 0%) 100%
-    );
-  border-radius: 2px;
-  outline: none;
-  cursor: pointer;
-}
-
-.volume-slider::-webkit-slider-thumb {
-  -webkit-appearance: none;
-  width: 10px;
-  height: 14px;
-  background: var(--v2-accent);
-  border: 1px solid color-mix(in srgb, #000 18%, var(--v2-accent));
-  border-radius: 2px;
-  cursor: pointer;
-  box-shadow: var(--pixel-bevel-sm);
-  transition: transform 0.16s ease, filter 0.16s ease;
-}
-
-.volume-slider::-webkit-slider-thumb:hover {
-  transform: scale(1.08);
-  filter: brightness(1.08);
 }
 
 .vol-value {
