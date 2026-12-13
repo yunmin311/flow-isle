@@ -22,7 +22,7 @@
 
 ---
 
-> FlowIsle 是一款 Windows 优先的桌面灵动岛专注工具，基于 [FocusIsland](https://github.com/ipfred/focus-island)（Apache-2.0）深度演化。`v3.0.0` 全新升级 **Mineral Glass × Pixel Craft** 矿石轻玻璃体系与独立 Bento 桌面首页，将番茄专注、多态实时灵动岛、像素宠物伴侣、待办清单、累计打卡、专注电台、系统通知/邮件镜像、剪贴板历史（文本 + 截图）与备忘录收纳在一个轻盈、无打扰的顶部浮岛之中。
+> FlowIsle 是一款 Windows 优先的桌面灵动岛专注工具，基于 [FocusIsland](https://github.com/ipfred/focus-island)（Apache-2.0）深度演化。`v3.2.0` 为 **Mineral Glass × Pixel Craft** 加入 Windows 实时 Liquid Glass 折射、Bayer 4×4 像素场景和统一的 Bento 玻璃卡片，将番茄专注、多态实时灵动岛、像素宠物伴侣、待办清单、累计打卡、专注电台、系统通知/邮件镜像、剪贴板历史（文本 + 截图）与备忘录收纳在一个轻盈、无打扰的顶部浮岛之中。
 
 ---
 
@@ -61,8 +61,8 @@
 
 前往 **[FlowIsle Releases](https://github.com/yunmin311/flow-isle/releases)** 下载最新版本：
 
-- **便携可执行版**：下载 `FlowIsle-v3.0.0-windows-x64-portable.zip`，解压后直接运行 `FlowIsle.exe`（Windows 10/11，需已安装系统自带的 WebView2 Runtime）。
-- **检查更新**：设置页中的“检查更新”仅检测 `yunmin311/flow-isle` Releases 并打开发布页供手动下载。
+- **便携可执行版**：下载 `FlowIsle-v3.2.0-windows-x64-portable.zip`，解压后直接运行 `FlowIsle.exe`（Windows 10/11，需已安装系统自带的 WebView2 Runtime）。
+- **检查更新**：Windows 便携版可在设置中检查 `yunmin311/flow-isle` Releases，下载更新包并在 SHA-256 校验通过后重启完成热更新。也可打开 Release 页面手动下载，并对照 `SHA256SUMS.txt` 核验文件。
 
 > **说明**：应用标识 `com.focus-island.desktop` 目前作为兼容标识保留，以确保既有用户的数据目录与配置平滑延续。
 

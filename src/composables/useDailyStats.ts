@@ -2,6 +2,7 @@ import { ref, watch, computed } from 'vue'
 import { readTextFile, writeTextFile, mkdir, BaseDirectory } from '@tauri-apps/plugin-fs'
 import { emitTo, listen } from '@tauri-apps/api/event'
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow'
+import { todayString } from './useTasks'
 
 export interface DailyStat {
   date: string        // "2026-04-18"
@@ -22,6 +23,12 @@ function getDateString(date: Date = new Date()): string {
   const m = String(date.getMonth() + 1).padStart(2, '0')
   const d = String(date.getDate()).padStart(2, '0')
   return `${y}-${m}-${d}`
+}
+
+/** "YYYY-MM-DD" → 本地零点 Date（避免 UTC 解析造成跨时区偏移一天） */
+function parseLocalDate(date: string): Date {
+  const [y, m, d] = date.split('-').map(Number)
+  return new Date(y, (m || 1) - 1, d || 1)
 }
 
 function getStatByDate(date: string): DailyStat | undefined {
@@ -149,13 +156,14 @@ export function useDailyStats() {
     return getStatsInRange(start, end)
   }
 
+  // 读取 todayString.value 建立响应式依赖：跨天时（useTasks 的 ticker 更新该值）统计自动切到新的一天
   const todayStat = computed(() => {
-    const today = getDateString()
+    const today = todayString.value
     return getStatByDate(today) ?? { date: today, pomodoros: 0, focusMinutes: 0, tasksCompleted: 0 }
   })
 
   const weekStats = computed(() => {
-    const now = new Date()
+    const now = parseLocalDate(todayString.value)
     const weekStart = new Date(now)
     // 以周一作为一周起始（符合中文及 ISO-8601 习惯）
     const diffToMonday = (now.getDay() + 6) % 7
@@ -165,7 +173,7 @@ export function useDailyStats() {
   })
 
   const monthStats = computed(() => {
-    const now = new Date()
+    const now = parseLocalDate(todayString.value)
     return getMonthStats(now.getFullYear(), now.getMonth())
   })
 

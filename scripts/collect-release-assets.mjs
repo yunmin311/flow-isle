@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto'
+import { createReadStream } from 'node:fs'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import process from 'node:process'
@@ -22,6 +24,7 @@ const assetMatchers = [
   /\.deb$/i,
   /\.rpm$/i,
   /-setup\.exe$/i,
+  /-portable\.zip$/i,
 ]
 
 function updaterKeyForAsset(filename, basePlatform) {
@@ -192,6 +195,7 @@ async function renameAssetToEnglish(filePath) {
 
   // 替换中文为英文
   const newBasename = basename.replace(productNameCn, productNameEn)
+  if (newBasename === basename) return filePath
   const newPath = path.join(dir, newBasename)
 
   // 重命名主文件
@@ -219,6 +223,7 @@ if (files.length === 0) {
 
 const entries = []
 const uploadedAssets = []
+const filenames = new Set()
 
 for (const file of files) {
   // macOS .app.tar.gz 添加架构后缀，避免同名覆盖
@@ -227,19 +232,27 @@ for (const file of files) {
   const renamedFile = await renameAssetToEnglish(archRenamed)
   const basename = path.basename(renamedFile)
 
-  // 上传重命名后的文件
-  runGhUpload(renamedFile)
-  uploadedAssets.push(basename)
+  if (filenames.has(basename)) throw new Error(`duplicate release filename: ${basename}`)
+  filenames.add(basename)
 
   const updaterKey = updaterKeyForAsset(basename, platformName)
-  if (!updaterKey) continue
+  const signature = updaterKey ? await readSignature(renamedFile) : null
+  const hash = createHash('sha256')
+  let size = 0
+  for await (const chunk of createReadStream(renamedFile)) {
+    hash.update(chunk)
+    size += chunk.length
+  }
+  const asset = {
+    filename: basename,
+    sha256: hash.digest('hex'),
+    size,
+    url: `https://github.com/${repo}/releases/download/${releaseTag}/${encodeURIComponent(basename)}`,
+  }
 
-  const signature = await readSignature(renamedFile)
-  entries.push({
-    key: updaterKey,
-    url: `https://github.com/${repo}/releases/download/${releaseTag}/${basename}`,
-    signature,
-  })
+  runGhUpload(renamedFile)
+  uploadedAssets.push(asset)
+  if (updaterKey) entries.push({ key: updaterKey, url: asset.url, signature })
 }
 
 await fs.mkdir(path.dirname(metadataOut), { recursive: true })
@@ -255,13 +268,6 @@ await fs.writeFile(
     2,
   )}\n`,
 )
-
-// Validate all entries have non-empty signatures
-for (const entry of entries) {
-  if (!entry.signature || entry.signature.trim().length === 0) {
-    console.error(`[collect] ERROR: empty signature for key=${entry.key}, url=${entry.url}`)
-  }
-}
 
 console.log(`uploaded ${uploadedAssets.length} assets for ${platformName}`)
 console.log(`collected ${entries.length} updater entries -> ${metadataOut}`)

@@ -8,7 +8,7 @@ import { triggerPixelBurstFromEvent } from '../utils/pixelSpark'
 const emit = defineEmits<{ close: [] }>()
 
 const appName = ref('FlowIsle')
-const appVersion = ref('3.1.0')
+const appVersion = ref(__APP_VERSION__)
 const activeTab = ref<'changelog' | 'licenses'>('changelog')
 const logoTapCount = ref(0)
 const easterEggUnlocked = ref(false)
@@ -34,62 +34,54 @@ const githubUrl = 'https://github.com/yunmin311/flow-isle'
 const upstreamUrl = 'https://github.com/ipfred/focus-island'
 const flyIslandUrl = 'https://github.com/flyl1u/fly-island/tree/6acdc85bea085ab3023f8e91c742bcb1c709bc9e'
 
-interface ChangelogEntry {
-  version: string
-  tag: string
+interface ChangelogSection {
+  title?: string
   items: string[]
 }
 
-const changelog: ChangelogEntry[] = [
-  {
-    version: 'v3.1.0',
-    tag: '右键指挥卡 · 磁吸文件口袋 · 伙伴指引',
-    items: [
-      '右键灵动岛双栏指挥卡：保留安静悬停与左键开主面板，右键即刻唤出专注待办快启 + 文件 / 剪贴板 / 电台三签微卡（含 8 频道速切与实时音量条），点击外部即收',
-      '四段磁吸文件暂存口袋：拖文件到灵动岛经历靠近预热、伙伴探头虚线口袋、弹性吸入光波与岛内单行回执，零拷贝收入剪贴板「文件」栏并支持原生 CF_HDROP 一键 Ctrl+V 粘贴',
-      '像素伙伴 5 步交互式新手指引：首发伙伴实时挑选、三大手势与快捷键图示、实时偏好微调，支持设置页随时重播',
-      '防焦虑与游戏友好升级：未读红点三档开关（默认关闭 / 微点 / 数字）、面板自由尺寸调节、模块按需裁剪、全屏游戏自动隐匿并释放全局快捷键',
-      'Windows 端原生应用内热更新（实时下载进度 + 原子替换重启）、里程碑徽章 × 伙伴相册闭环、以及全站 ClearType 亚像素清晰度与 0ms 点击唤醒优化',
-    ],
-  },
-  {
-    version: 'v3.0.0',
-    tag: '全新独立架构',
-    items: [
-      'Mineral-Glass 矿石轻玻璃体系：6 套低饱和高净度全局主题（浅/深双色共 12 套）与 3 档纯静玻璃材质',
-      '独立 Bento 桌面首页、精简 4 格底栏（首页 / 清单 / 消息 / 足迹）与多态实时灵动岛胶囊',
-      '新增剪贴板历史中心：统一管理文本剪贴板与截图暂存架，一键复制、置顶、转待办/备忘',
-      '新增累计打卡与任务累计完成榜，足迹/电台/待办三大页面全面重构，修复全站页面滚动',
-      '自动屏蔽 Windows 截图工具重复纯文本镜像通知，保留带缩略图快捷跳转',
-    ],
-  },
-  {
-    version: 'v2.11.0',
-    tag: '通知与内存优化',
-    items: [
-      'Windows 通知库毫秒级镜像（修复 WPNDB Order 回退）与 Win11 免打扰状态实时检测',
-      '全站去凹槽化与丝滑阻尼过渡动效，WebView2 内存占用大幅优化至 ~227MB',
-      '像素伴侣支持自定义昵称、互动抚摸、多态情绪气泡与 15 套专注兑换动态场景',
-    ],
-  },
-  {
-    version: 'v2.10.0',
-    tag: '邮件与音频增强',
-    items: [
-      '内置多账号 IMAP 邮件直连阅读器与安全 HTML 净化渲染',
-      '专注电台支持像素 LCD 频谱、分段音量、本地音频、M3U/PLS 及外部音视频提取',
-      '提前结束番茄钟累计真实专注时长，修复跨日统计趋势与热力日历',
-    ],
-  },
-  {
-    version: 'v2.9.0',
-    tag: '像素 × 玻璃初版',
-    items: [
-      '确立 Pixel × Liquid Glass 视觉语言，引入像素伴侣相册与灵动岛近距隐避',
-      '上线 Markdown 备忘录、任务分组/重复计划与系统托盘快捷控制',
-    ],
-  },
-]
+interface ChangelogEntry {
+  version: string
+  date?: string
+  sections: ChangelogSection[]
+}
+
+function parseChangelog(markdown: string): ChangelogEntry[] {
+  const entries: ChangelogEntry[] = []
+  let release: ChangelogEntry | undefined
+  let section: ChangelogSection | undefined
+  const clean = (text: string) => text.replace(/\*\*(.+?)\*\*|`([^`]+)`/g, '$1$2')
+
+  for (const line of markdown.split(/\r?\n/)) {
+    const trimmed = line.trim()
+    if (/^##\s/.test(trimmed)) {
+      const heading = /^##\s+(v\d+\.\d+\.\d+)(?: - (\d{4}-\d{2}-\d{2}))?$/.exec(trimmed)
+      release = heading ? { version: heading[1], date: heading[2], sections: [] } : undefined
+      if (release) entries.push(release)
+      section = undefined
+      continue
+    }
+    if (!release) continue
+
+    const subheading = /^###\s+(.+)$/.exec(trimmed)
+    if (subheading) {
+      section = { title: clean(subheading[1]), items: [] }
+      release.sections.push(section)
+      continue
+    }
+
+    const bullet = /^\s*-\s+(.+)$/.exec(line)
+    if (bullet) {
+      if (!section) {
+        section = { items: [] }
+        release.sections.push(section)
+      }
+      section.items.push(clean(bullet[1].trim()))
+    }
+  }
+  return entries
+}
+
+const changelog = parseChangelog(__CHANGELOG_MD__)
 
 const thirdPartyItems = [
   {
@@ -112,7 +104,7 @@ const thirdPartyItems = [
   },
 ]
 
-const versionLabel = computed(() => `v${appVersion.value || '3.1.0'}`)
+const versionLabel = computed(() => `v${appVersion.value || __APP_VERSION__}`)
 
 function handleKeydown(event: KeyboardEvent) {
   if (event.key === 'Escape') {
@@ -124,13 +116,9 @@ function handleKeydown(event: KeyboardEvent) {
 
 onMounted(async () => {
   window.addEventListener('keydown', handleKeydown, true)
-  try {
-    appName.value = await getName()
-    appVersion.value = await getVersion()
-  } catch {
-    appName.value = 'FlowIsle'
-    appVersion.value = '3.1.0'
-  }
+  const [name, version] = await Promise.allSettled([getName(), getVersion()])
+  if (name.status === 'fulfilled') appName.value = name.value
+  if (version.status === 'fulfilled') appVersion.value = version.value
 })
 
 onBeforeUnmount(() => {
@@ -216,11 +204,14 @@ function onBackdropClick(event: MouseEvent) {
           <article v-for="(release, idx) in changelog" :key="release.version" class="release-card" :class="{ latest: idx === 0 }">
             <div class="release-head">
               <span class="release-ver">{{ release.version }}</span>
-              <span class="release-tag">{{ release.tag }}</span>
+              <time v-if="release.date" class="release-tag" :datetime="release.date">{{ release.date }}</time>
             </div>
-            <ul class="release-items">
-              <li v-for="item in release.items" :key="item">{{ item }}</li>
-            </ul>
+            <template v-for="(section, sectionIndex) in release.sections" :key="sectionIndex">
+              <h3 v-if="section.title" class="release-section-title">{{ section.title }}</h3>
+              <ul v-if="section.items.length" class="release-items">
+                <li v-for="(item, itemIndex) in section.items" :key="itemIndex">{{ item }}</li>
+              </ul>
+            </template>
           </article>
         </div>
 
@@ -593,6 +584,14 @@ function onBackdropClick(event: MouseEvent) {
 .release-card.latest .release-tag {
   background: var(--v2-accent-soft);
   color: var(--v2-accent);
+}
+
+.release-section-title {
+  margin: 2px 0 0;
+  font-size: 11px;
+  font-weight: 650;
+  color: var(--v2-ink);
+  overflow-wrap: anywhere;
 }
 
 .release-items {

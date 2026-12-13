@@ -1,11 +1,15 @@
 [package]
 name = "focus-island"
-version = "3.1.0"
+version = "3.2.0"
 edition = "2021"
 
 [lib]
 name = "focus_island_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
+
+[features]
+# Tauri CLI 生产构建会启用该 feature；显式声明后，直接 cargo build 也能产出内嵌前端资源的 Release。
+custom-protocol = ["tauri/custom-protocol"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
@@ -17,6 +21,7 @@ tauri-plugin-shell = "2"
 tauri-plugin-process = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+sha2 = "0.10"
 tauri-plugin-clipboard-manager = "2.3.2"
 tauri-plugin-global-shortcut = "2"
 tauri-plugin-autostart = "2"

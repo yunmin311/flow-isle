@@ -14,6 +14,7 @@ export interface InAppUpdateInfo {
   html_url: string
   asset_name: string | null
   asset_url: string | null
+  asset_sha256: string | null
   asset_size: number
 }
 
@@ -41,6 +42,7 @@ const publishedAt = ref('')
 const assetName = ref<string | null>(null)
 const assetUrl = ref<string | null>(null)
 const assetSize = ref(0)
+const assetSha256 = ref<string | null>(null)
 const error = ref<string | null>(null)
 const currentVersion = ref('')
 const downloadProgress = ref<UpdateDownloadProgress | null>(null)
@@ -87,6 +89,7 @@ export async function checkForkUpdate(force = false) {
     assetName.value = info.asset_name
     assetUrl.value = info.asset_url
     assetSize.value = info.asset_size || 0
+    assetSha256.value = info.asset_sha256
     available.value = Boolean(info.has_update)
   } catch (e) {
     const msg = typeof e === 'string' ? e : (e as Error).message || '检查失败'
@@ -101,7 +104,7 @@ export async function checkForkUpdate(force = false) {
 }
 
 export async function installInAppUpdate(): Promise<boolean> {
-  if (installing.value) return false
+  if (installing.value || checking.value) return false
   if (!assetUrl.value || !assetName.value) {
     openLatestRelease()
     return false
@@ -121,6 +124,7 @@ export async function installInAppUpdate(): Promise<boolean> {
       assetUrl: assetUrl.value,
       assetName: assetName.value,
       expectedSize: assetSize.value > 0 ? assetSize.value : null,
+      expectedSha256: assetSha256.value,
     })
     return true
   } catch (e) {
@@ -140,7 +144,7 @@ export function useForkUpdate() {
   void loadCurrentVersion()
   ensureProgressListener()
 
-  const canInAppInstall = computed(() => Boolean(available.value && assetUrl.value && assetName.value))
+  const canInAppInstall = computed(() => Boolean(available.value && assetUrl.value && assetName.value && assetSha256.value))
 
   const statusText = computed(() => {
     if (installing.value && downloadProgress.value) return downloadProgress.value.message
@@ -150,6 +154,7 @@ export function useForkUpdate() {
       return currentVersion.value ? `当前 v${currentVersion.value} · 点击检查更新` : '尚未检查'
     }
     if (available.value) {
+      if (!canInAppInstall.value) return `发现新版本 ${latestTag.value}，请前往 Release 页面核验下载`
       return currentVersion.value
         ? `当前 v${currentVersion.value} → 发现新版本 ${latestTag.value}`
         : `发现新版本 ${latestTag.value}`

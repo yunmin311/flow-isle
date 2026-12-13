@@ -98,6 +98,7 @@ struct InAppUpdateInfo {
     html_url: String,
     asset_name: Option<String>,
     asset_url: Option<String>,
+    asset_sha256: Option<String>,
     asset_size: u64,
 }
 
@@ -175,6 +176,47 @@ async fn check_inapp_update(app: AppHandle) -> Result<InAppUpdateInfo, String> {
     tauri::async_runtime::spawn_blocking(move || {
         #[cfg(target_os = "windows")]
         {
+            fn release_sha256(tag: &str, name: &str, url: &str) -> Option<String> {
+                if tag.is_empty()
+                    || !tag.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_'))
+                    || tag == "." || tag == ".."
+                {
+                    return None;
+                }
+                let base = format!("https://github.com/{UPDATE_REPO}/releases/download/{tag}/");
+                if !url.starts_with(&base) {
+                    return None;
+                }
+                let normalize = |hash: &str| {
+                    (hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_hexdigit()))
+                        .then(|| hash.to_ascii_lowercase())
+                };
+
+                if let Ok(sums) = curl_fetch_string(&format!("{base}SHA256SUMS.txt"), false) {
+                    if let Some(hash) = sums.lines().find_map(|line| {
+                        let (hash, filename) = line.split_once("  ")?;
+                        if filename == name { normalize(hash) } else { None }
+                    }) {
+                        return Some(hash);
+                    }
+                }
+
+                let raw = curl_fetch_string(&format!("{base}latest.json"), false).ok()?;
+                let metadata: serde_json::Value = serde_json::from_str(&raw).ok()?;
+                if metadata["version"].as_str()? != tag.trim_start_matches(['v', 'V']) {
+                    return None;
+                }
+                let matching_hash = |entry: &serde_json::Value| {
+                    if entry["url"].as_str()? != url {
+                        return None;
+                    }
+                    normalize(entry["sha256"].as_str()?)
+                };
+                matching_hash(&metadata["portable"]).or_else(|| {
+                    metadata["platforms"].as_object()?.values().find_map(matching_hash)
+                })
+            }
+
             let api_url = format!("https://api.github.com/repos/{UPDATE_REPO}/releases/latest");
             let fallback_url = format!("https://github.com/{UPDATE_REPO}/releases/latest");
             if let Ok(raw) = curl_fetch_string(&api_url, true) {
@@ -190,6 +232,8 @@ async fn check_inapp_update(app: AppHandle) -> Result<InAppUpdateInfo, String> {
                             .filter(|s| !s.is_empty())
                             .unwrap_or(&fallback_url)
                             .to_string();
+                        let has_update = is_newer_semver(&latest_version, &current_version);
+                        let portable_name = format!("FlowIsle-{tag}-windows-x64-portable.zip");
                         let mut chosen_asset: Option<(String, String, u64)> = None;
                         if let Some(assets) = val.get("assets").and_then(|v| v.as_array()) {
                             for asset in assets {
@@ -200,11 +244,14 @@ async fn check_inapp_update(app: AppHandle) -> Result<InAppUpdateInfo, String> {
                                 if dl.is_empty() {
                                     continue;
                                 }
-                                if lower.ends_with(".zip") && (lower.contains("portable") || lower.contains("windows")) {
+                                if name == portable_name {
                                     chosen_asset = Some((name.to_string(), dl.to_string(), size));
                                     break;
                                 }
-                                if chosen_asset.is_none() && (lower.ends_with(".zip") || lower.ends_with(".exe")) {
+                                if chosen_asset.is_none()
+                                    && ((lower.ends_with(".zip") && (lower.contains("portable") || lower.contains("windows")))
+                                        || matches!(lower.as_str(), "flowisle.exe" | "focus-island.exe"))
+                                {
                                     chosen_asset = Some((name.to_string(), dl.to_string(), size));
                                 }
                             }
@@ -213,8 +260,14 @@ async fn check_inapp_update(app: AppHandle) -> Result<InAppUpdateInfo, String> {
                             Some((n, u, s)) => (Some(n), Some(u), s),
                             None => (None, None, 0),
                         };
+                        let asset_sha256 = if has_update {
+                            asset_name.as_deref().zip(asset_url.as_deref())
+                                .and_then(|(name, url)| release_sha256(&tag, name, url))
+                        } else {
+                            None
+                        };
                         return Ok(InAppUpdateInfo {
-                            has_update: is_newer_semver(&latest_version, &current_version),
+                            has_update,
                             current_version,
                             latest_version,
                             tag,
@@ -223,6 +276,7 @@ async fn check_inapp_update(app: AppHandle) -> Result<InAppUpdateInfo, String> {
                             html_url,
                             asset_name,
                             asset_url,
+                            asset_sha256,
                             asset_size,
                         });
                     }
@@ -250,8 +304,14 @@ async fn check_inapp_update(app: AppHandle) -> Result<InAppUpdateInfo, String> {
             let latest_version = tag.trim_start_matches(['v', 'V']).to_string();
             let portable_name = format!("FlowIsle-{tag}-windows-x64-portable.zip");
             let portable_url = format!("https://github.com/{UPDATE_REPO}/releases/download/{tag}/{portable_name}");
+            let has_update = is_newer_semver(&latest_version, &current_version);
+            let asset_sha256 = if has_update {
+                release_sha256(&tag, &portable_name, &portable_url)
+            } else {
+                None
+            };
             Ok(InAppUpdateInfo {
-                has_update: is_newer_semver(&latest_version, &current_version),
+                has_update,
                 current_version,
                 latest_version,
                 tag: tag.clone(),
@@ -260,6 +320,7 @@ async fn check_inapp_update(app: AppHandle) -> Result<InAppUpdateInfo, String> {
                 html_url: format!("https://github.com/{UPDATE_REPO}/releases/tag/{tag}"),
                 asset_name: Some(portable_name),
                 asset_url: Some(portable_url),
+                asset_sha256,
                 asset_size: 0,
             })
         }
@@ -301,6 +362,7 @@ async fn download_and_install_update(
     asset_url: String,
     asset_name: String,
     expected_size: Option<u64>,
+    expected_sha256: Option<String>,
 ) -> Result<(), String> {
     let clean_url = asset_url.trim().to_string();
     let allowed_prefix = format!("https://github.com/{UPDATE_REPO}/releases/download/");
@@ -316,6 +378,7 @@ async fn download_and_install_update(
     tauri::async_runtime::spawn_blocking(move || {
         #[cfg(target_os = "windows")]
         {
+            use sha2::{Digest, Sha256};
             use std::io::Read;
             use std::os::windows::process::CommandExt;
             use std::sync::{
@@ -338,10 +401,18 @@ async fn download_and_install_update(
 
             let stamp = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
-                .map(|d| d.as_millis())
+                .map(|d| d.as_nanos())
                 .unwrap_or(0);
-            let staging_dir = std::env::temp_dir().join(format!("flowisle-update-{stamp}"));
-            std::fs::create_dir_all(&staging_dir).map_err(|e| format!("无法创建临时更新目录: {e}"))?;
+            let pid = std::process::id();
+            let staging_dir = std::env::temp_dir().join(format!("flowisle-update-{pid}-{stamp}"));
+            std::fs::create_dir(&staging_dir).map_err(|e| format!("无法创建临时更新目录: {e}"))?;
+
+            let Some(expected_sha256) = expected_sha256.filter(|hash| {
+                hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_hexdigit())
+            }) else {
+                let _ = std::fs::remove_dir_all(&staging_dir);
+                return Err("更新包缺少 SHA-256 校验信息，已中止自动更新，请前往 Release 页面手动核验下载".to_string());
+            };
 
             let safe_name = std::path::Path::new(asset_name.trim())
                 .file_name()
@@ -391,6 +462,9 @@ async fn download_and_install_update(
             cmd.args([
                 "--http1.1",
                 "-sSL",
+                "--globoff",
+                "--proto-redir",
+                "=https",
                 "--fail",
                 "--connect-timeout",
                 "15",
@@ -409,7 +483,10 @@ async fn download_and_install_update(
             done_flag.store(true, Ordering::Relaxed);
             let _ = progress_handle.join();
 
-            let out = output.map_err(|e| format!("下载进程启动失败: {e}"))?;
+            let out = output.map_err(|e| {
+                let _ = std::fs::remove_dir_all(&staging_dir);
+                format!("下载进程启动失败: {e}")
+            })?;
             if !out.status.success() {
                 let _ = std::fs::remove_dir_all(&staging_dir);
                 let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
@@ -421,6 +498,31 @@ async fn download_and_install_update(
             }
 
             let downloaded_bytes = std::fs::metadata(&download_path).map(|m| m.len()).unwrap_or(0);
+            emit_progress("extracting", 92, downloaded_bytes, "正在验证更新包的 SHA-256...");
+            let checksum = (|| -> std::io::Result<_> {
+                let mut file = std::fs::File::open(&download_path)?;
+                let mut hasher = Sha256::new();
+                let mut buffer = [0u8; 64 * 1024];
+                loop {
+                    let count = file.read(&mut buffer)?;
+                    if count == 0 {
+                        break;
+                    }
+                    hasher.update(&buffer[..count]);
+                }
+                Ok(format!("{:x}", hasher.finalize()))
+            })();
+            match checksum {
+                Ok(actual) if actual.eq_ignore_ascii_case(&expected_sha256) => {}
+                result => {
+                    let _ = std::fs::remove_dir_all(&staging_dir);
+                    return Err(match result {
+                        Ok(_) => "更新包 SHA-256 校验不匹配，已中止自动更新，请前往 Release 页面手动核验下载".to_string(),
+                        Err(e) => format!("无法读取更新包以验证 SHA-256: {e}"),
+                    });
+                }
+            }
+
             emit_progress("extracting", 94, downloaded_bytes, "正在解压并校验新版可执行文件...");
 
             let new_exe_path = if safe_name.to_ascii_lowercase().ends_with(".zip") {
@@ -522,8 +624,7 @@ async fn download_and_install_update(
         #[cfg(not(target_os = "windows"))]
         {
             let _ = app_for_task;
-            let _ = asset_name;
-            let _ = total_size;
+            let _ = (asset_name, expected_sha256, total_size);
             Err("当前仅支持 Windows 机内热更新".to_string())
         }
     })
@@ -2308,12 +2409,18 @@ fn drop_taskbar_button(hwnd: windows::Win32::Foundation::HWND) {
 // 不再开启 DWM 系统材质：原生亚克力的矩形模糊会无视窗口 region，
 // 从 CSS 圆角外露出四个方角；反复切 DWM 属性也会让整窗重绘（点击闪烁）。
 
+fn release_panel_capture_exclusion<R: Runtime>(panel: &tauri::WebviewWindow<R>) {
+    // 面板隐藏后必须恢复系统截图可见性；否则桌面截图会一直排除 FlowIsle。
+    let _ = backdrop_capture::set_panel_capture_excluded(panel.clone(), false);
+}
+
 #[tauri::command]
 fn hide_panel<R: Runtime>(app: AppHandle<R>) {
     if let Some(panel) = app.get_webview_window("panel") {
         if let Ok(size) = panel.outer_size() {
             set_last_panel_size(size);
         }
+        release_panel_capture_exclusion(&panel);
         // 先把已经全透明的最后一帧刷给 DWM，再隐藏，避免系统保留上一帧页头
         #[cfg(target_os = "windows")]
         force_repaint(&panel);
@@ -2437,6 +2544,7 @@ fn animate_panel_close<R: Runtime>(app: AppHandle<R>) {
     }
     let generation = PANEL_OPEN_GEN.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     if panel.emit("panel-window-transition", "close").is_err() {
+        release_panel_capture_exclusion(&panel);
         let _ = panel.hide();
         let _ = panel.set_skip_taskbar(true);
         #[cfg(target_os = "windows")]
@@ -2452,6 +2560,7 @@ fn animate_panel_close<R: Runtime>(app: AppHandle<R>) {
         }
         if let Some(panel) = app_handle.get_webview_window("panel") {
             if panel.is_visible().unwrap_or(false) {
+                release_panel_capture_exclusion(&panel);
                 #[cfg(target_os = "windows")]
                 force_repaint(&panel);
                 let _ = panel.hide();

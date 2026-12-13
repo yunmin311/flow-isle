@@ -3,6 +3,7 @@
 import { computed, nextTick, onUnmounted, ref, watch } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
 import { open } from '@tauri-apps/plugin-shell'
+import createDOMPurify from 'dompurify'
 import type { NotificationRecord } from '../composables/useNotifications'
 import { emailInboxUrl } from '../utils/emailLinks'
 import { safeMailLink, sanitizeMailHtml } from '../utils/mailHtml'
@@ -19,8 +20,18 @@ const linkError = ref('')
 const remoteImages = ref(false)
 const reader = ref<HTMLElement | null>(null)
 let generation = 0
+const mailPurifier = createDOMPurify(window)
+mailPurifier.addHook('uponSanitizeAttribute', (_node, attribute) => {
+  if (attribute.attrName === 'style' && /url\s*\(|@import/i.test(attribute.attrValue)) {
+    attribute.keepAttr = false
+  }
+})
+
 const html = computed(() => body.value?.contentType === 'text/html'
-  ? sanitizeMailHtml(body.value.content, remoteImages.value, body.value.images) : '')
+  ? sanitizeMailHtml(mailPurifier.sanitize(body.value.content, {
+      USE_PROFILES: { html: true },
+      FORBID_TAGS: ['form', 'iframe', 'object', 'embed', 'style', 'script'],
+    }), remoteImages.value, body.value.images) : '')
 const inbox = computed(() => emailInboxUrl(props.record.emailProvider))
 const timestamp = computed(() => new Date(props.record.time).toLocaleString('zh-CN'))
 

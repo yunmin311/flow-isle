@@ -22,7 +22,7 @@ const panel = config.app.windows.find((w) => w.label === 'panel')
 if (!panel) errors.push('tauri.conf.json: panel window missing')
 else {
   if (panel.width !== 420 || panel.height !== 600) errors.push('panel window must stay 420×600')
-  if (panel.minWidth !== 320 || panel.minHeight !== 480) errors.push('panel min size must stay 320×480')
+  if (panel.minWidth !== 340 || panel.minHeight !== 480) errors.push('panel min size must stay 340×480')
   if (panel.shadow !== false) errors.push('panel window shadow must be false')
   if (panel.resizable !== false) errors.push('panel window must not be user-resizable (fixed glass surface)')
   if (panel.skipTaskbar !== true) errors.push('panel window must skip taskbar (no white thumbnail entry)')

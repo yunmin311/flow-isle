@@ -16,40 +16,46 @@ env:
   PRODUCT_NAME_CN: FlowIsle
 
 jobs:
+  verify-release:
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    outputs:
+      notes: ${{ steps.version.outputs.notes }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: lts/*
+
+      - name: Verify release version and read changelog
+        id: version
+        run: node scripts/check-release-version.mjs --notes
+
+      - name: Verify visual guard
+        run: npm run visual:guard
+
   create-release:
+    needs: verify-release
     permissions:
       contents: write
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-
-      - name: Read changelog
-        id: changelog
-        shell: bash
-        run: |
-          VERSION="${RELEASE_TAG}"
-          NOTES=$(sed -n "/^## ${VERSION}$/,/^## v[0-9]/p" CHANGELOG.md | sed '$d')
-          if [ -z "$NOTES" ]; then
-            NOTES=$(sed -n "/^## ${VERSION}$/,\$p" CHANGELOG.md)
-          fi
-          if [ -z "$NOTES" ]; then
-            NOTES="Release ${VERSION}"
-          fi
-          echo "notes<<EOF" >> "$GITHUB_OUTPUT"
-          echo "$NOTES" >> "$GITHUB_OUTPUT"
-          echo "EOF" >> "$GITHUB_OUTPUT"
-
       - name: Create draft release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ env.RELEASE_TAG }}
           name: FlowIsle ${{ env.RELEASE_TAG }}
-          body: ${{ steps.changelog.outputs.notes }}
+          body: ${{ needs.verify-release.outputs.notes }}
+          target_commitish: ${{ github.sha }}
           draft: true
           prerelease: false
 
   build:
-    needs: create-release
+    needs: [verify-release, create-release]
     permissions:
       contents: write
     strategy:
@@ -113,14 +119,25 @@ jobs:
       - name: Install frontend dependencies
         run: npm ci
 
-      - name: Verify updater signing secrets
+      - name: Configure updater signing
         shell: bash
+        env:
+          TAURI_SIGNING_PUBLIC_KEY: ${{ vars.TAURI_SIGNING_PUBLIC_KEY || secrets.TAURI_SIGNING_PUBLIC_KEY }}
         run: |
           if [ -z "$TAURI_SIGNING_PRIVATE_KEY" ]; then
             echo "::error::Missing secret TAURI_SIGNING_PRIVATE_KEY"
             exit 1
           fi
-          echo "TAURI_SIGNING_PRIVATE_KEY is set"
+          if [ -z "$TAURI_SIGNING_PUBLIC_KEY" ]; then
+            echo "::error::Missing TAURI_SIGNING_PUBLIC_KEY (repository variable or secret)"
+            exit 1
+          fi
+          node --input-type=module <<'EOF'
+          import { writeFileSync } from 'node:fs'
+          writeFileSync('release-signing.json', JSON.stringify({
+            plugins: { updater: { pubkey: process.env.TAURI_SIGNING_PUBLIC_KEY.trim() } },
+          }))
+          EOF
 
       - name: Build signed bundles
         uses: tauri-apps/tauri-action@v0
@@ -129,8 +146,20 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
-          args: ${{ matrix.args }}
+          args: ${{ matrix.args }} --config release-signing.json
           includeUpdaterJson: false
+
+      - name: Package Windows x64 portable zip
+        if: matrix.platform_name == 'windows-x86_64'
+        shell: pwsh
+        run: |
+          $releaseDir = 'src-tauri/target/release'
+          $stagingDir = Join-Path $env:RUNNER_TEMP 'flowisle-portable'
+          New-Item -ItemType Directory -Force -Path $stagingDir | Out-Null
+          $portableExe = Join-Path $stagingDir 'FlowIsle.exe'
+          Copy-Item -LiteralPath (Join-Path $releaseDir 'focus-island.exe') -Destination $portableExe
+          $archive = Join-Path $releaseDir "FlowIsle-${env:RELEASE_TAG}-windows-x64-portable.zip"
+          Compress-Archive -LiteralPath $portableExe -DestinationPath $archive -Force
 
       - name: List bundle artifacts (debug)
         if: always()
@@ -178,7 +207,7 @@ jobs:
           merge-multiple: true
           path: release-metadata
 
-      - name: Generate latest.json
+      - name: Generate latest.json and SHA256SUMS.txt
         env:
           RELEASE_TAG: ${{ env.RELEASE_TAG }}
           GITHUB_REPOSITORY: ${{ github.repository }}
@@ -186,7 +215,7 @@ jobs:
           LATEST_JSON_OUT: latest.json
         run: node scripts/generate-latest-json.mjs
 
-      - name: Upload latest.json to release
+      - name: Upload latest.json and SHA256SUMS.txt to release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release upload "${RELEASE_TAG}" latest.json --clobber
+        run: gh release upload "${RELEASE_TAG}" latest.json SHA256SUMS.txt --clobber
